@@ -1,0 +1,54 @@
+# Lyrebird
+
+A Rust command-line tool that finds similar and duplicated code. `README.md` covers usage; `docs/plan.md` covers the design, the measurements behind it and what comes next. Read the plan before changing how matching works.
+
+## Commands
+
+```sh
+cargo build --release
+cargo test
+cargo test levels_are_cumulative     # one test
+cargo clippy --all-targets
+cargo fmt
+```
+
+All four checks must be clean before you finish: build, test, clippy, `cargo fmt --check`.
+
+## How it fits together
+
+`main.rs` finds files, parses them on several threads and runs the commands. The data then flows one way:
+
+- `language.rs`: the connector. Lists which syntax nodes are functions, blocks, variables, literals and names. Everything language-specific belongs here and nowhere else.
+- `unit.rs`: turns source into functions and blocks of statements, each as hashed tokens in two views: shape (names blanked) and names (kept).
+- `matching.rs`: weighs shared runs of tokens by rarity, decides exact / similar / related, and groups the results. Also finds repeated runs of statements.
+- `report.rs`: ranks groups, drops repeats, writes text and JSON, compares reports.
+
+Functions with the same shape are collapsed into one class before any comparing. That, plus an index of which classes contain each run, is what keeps large codebases fast. Never compare every function with every other.
+
+## Rules
+
+- No AI calls and no network access in the tool.
+- Same input, same output, byte for byte. Sort anything that came out of a `HashMap`.
+- Text output is read by agents and costs them tokens, so every line has to earn its place.
+- Results go to stdout, warnings and errors to stderr. Exit codes: 0 fine, 1 `--fail` matched, 2 could not run.
+- No new crate for what a few lines of std can do. No trait with one implementation.
+- Write the failing test first. Tests in `tests/cli.rs` drive the built binary against `tests/fixtures/php`.
+- `.claude/skills/rust-review/SKILL.md` is the review checklist. It is plain Markdown, so use it whichever agent you are.
+
+## Changing how things match
+
+Passing tests is not enough. Measure before and after on real code:
+
+1. `spike/plant.php` copies real functions from a codebase and edits them in known ways. It needs the path to an autoloader that includes `nikic/php-parser`.
+2. `spike/recall.sh <planted dir> target/release/lyrebird scan --all` shows how many copies are still found.
+3. Read a sample of real groups by hand, because finding more copies is easy if you also accept more noise.
+
+Tune on one set of codebases and check on another. `docs/plan.md` has the figures to beat.
+
+## Adding a language
+
+Add an entry to the list in `language.rs`, then fixtures and tests. If you need to change another file, the connector is missing something: extend `Language` instead of special-casing. In languages such as Python and JavaScript, variables and method names share one node type, so node types alone will not be enough.
+
+## Private notes
+
+`private/` is ignored by Git and may hold notes about other projects. Never commit it or copy from it into tracked files.

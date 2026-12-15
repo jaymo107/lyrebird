@@ -1,0 +1,101 @@
+# Lyrebird: findings and plan
+
+Status: the Rust version works and is reviewed. Results on public projects are in the [README](../README.md#results-on-public-code).
+
+## Figures to beat
+
+`spike/plant.php` edits copies of up to 300 real functions per app; the score is how many originals are still found. `spike/recall.sh` runs it. Monica was used for tuning, Firefly III was not.
+
+| Edit | First prototype, Monica | Now, Monica | Now, Firefly III |
+|---|---|---|---|
+| variables and literals renamed | 97% | 97% | 97% |
+| property names changed | 44% | 90% | 98% |
+| method names changed | 19% | 89% | 97% |
+| class names changed | 44% | 91% | 98% |
+| one line added | 86% | 89% | 94% |
+| three lines added | 53% | 87% | 91% |
+| one statement removed | 45% | 70% | 77% |
+| two statements swapped | 70% | 84% | 90% |
+| pasted into a bigger function | 15% | 99% | 99% |
+
+**Drifted copies.** Real copies change in several ways at once, so these combine edits. Light: variables and literals renamed, one line added. Medium: also method names changed, one statement removed. Heavy: also property and class names changed, another line added, two statements swapped.
+
+| Drift | Monica, `similar` | Monica, `related` | Firefly III, `similar` | Firefly III, `related` |
+|---|---|---|---|---|
+| light | 89% | 89% | 94% | 94% |
+| medium | 68% | 75% | 79% | 83% |
+| heavy | 59% | 69% | 69% | 77% |
+
+Most misses at medium and heavy are small functions (under 60 tokens), which carry too little evidence. The extra matches `related` adds are weaker, so they are a separate, lower tier.
+
+**Agents need a way to page.** In a test, one agent tried three times to read past the first page of `scan` and could not.
+
+## What the prototype taught
+
+1. **Near matching: overlapping token runs, not hashed subtrees.** Size-weighted subtree hashes found zero near matches in every app tried, because one edit changes every ancestor's hash. Runs of 5 tokens work.
+2. **Compare twice: once with every name blanked (shape), once with names kept.** Keeping names only missed 60-80% of copies whose method, property or class names changed, which is the main target. Rare code counts for more than boilerplate (IDF weighting), which is what stops shape-only matches being noise.
+3. **Repeated blocks matter as much as functions.** A short block copied into dozens of functions is invisible when only whole functions are compared.
+4. **Compact text for agents, JSON for saving and comparing.** Cap members per group (Monica has a 64-member group), full list on request.
+5. **A group needs every member close to every other**, so chains of "a bit similar" cannot snowball.
+6. **Rust is for single-binary and multi-language reasons, not speed.** The PHP spike is already fast enough.
+
+## Design
+
+    files -> parse (tree-sitter) -> functions + statement runs -> shape tokens / name tokens -> match -> groups -> text / JSON
+
+One binary, used everywhere: by hand, by agents, on a cron, in CI.
+
+    lyrebird scan [path] [--only app/Actions] [--budget 8000] [--all] [--json]   what is duplicated here?
+    lyrebird check <file>... [--root .] [--fail]                                 is there already something like this?
+    lyrebird compare before.json after.json                                      did it go down? (totals only)
+
+- `check` is the one agents run while writing code. `--fail` exits 1 when there is a match, for CI and hooks.
+- `scan` ranks by lines removable and stops at the budget (characters), then says how many groups were left out.
+
+Matching rules:
+
+1. **Functions.** Runs of 8 shape tokens and 5 name tokens, each weighted log2(1 + functions / functions containing it). Match when shared weight >= 20 x log2(1 + functions) and either view's overlap >= 0.5.
+2. **Contained** (`check` only). Shared weight / smaller function's weight >= 0.7.
+   **Strictness.** `--level exact|similar|related`, default `similar`. Each level includes the ones before it. `exact`: same shape, only names or values differ (statement runs qualify). `similar`: the limits above. `related`: 0.3 and 0.5, labelled as weaker, ordered by shared evidence, listed last. The output always says how many more groups the next level would add, so nothing is hidden silently. `--fail` uses the chosen level.
+3. **Single-statement bodies** match on the names view only.
+4. **Statement runs.** 1 to 10 consecutive statements in one block, hashed. Same names: 20+ tokens, 3+ copies. Same shape: 50+ tokens, 2+ copies. Dropped when a longer run or a function group already covers every copy.
+5. **Groups** need every member close to every other.
+
+```rust
+struct Language {            // a connector is data, not behaviour
+    grammar: tree_sitter::Language,
+    extensions: &'static [&'static str],
+    functions: &'static [&'static str],
+    blocks: &'static [&'static str],      // nodes whose children are statements
+    variables: &'static [&'static str],
+    literals: &'static [&'static str],
+    names: &'static [&'static str],
+    ignored: &'static [&'static str],     // comments, attributes
+}
+```
+
+    src/main.rs  language.rs  unit.rs  matching.rs  report.rs    tests/fixtures/php/
+
+Crates: tree-sitter, tree-sitter-php, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
+
+**Connector boundary.** Everything language-specific lives in `language.rs`; matching, grouping and reports never know which language they are reading. Languages are only compared with themselves.
+
+Two things only a second language can settle, so they wait for the Python connector:
+- In Python and JavaScript, variables and method names share one node kind (`identifier`). A list of node kinds cannot tell them apart, so the connector will probably need parent/field rules too.
+- Whether thresholds need to differ per language. If so they become connector fields.
+
+Frameworks: rarity weighting already plays down each repo's own boilerplate. Add framework tuning only where measurements show noise it does not handle.
+
+Known limits: same behaviour written differently is not found (needs embeddings, left out). Very short functions carry too little evidence.
+
+## Next
+
+1. Paging: `scan --from 22` continues where the last page stopped.
+2. Agent-in-the-loop test: does an agent adding a feature reuse more code when it has `check`?
+3. Python connector. Check: no changes outside `language.rs` and fixtures.
+
+Later, all without AI:
+- **Roll-ups.** Classes or folders that share several groups, shown as one line (`Actions/Orders <-> Actions/Refunds: 6 groups`), so related findings read as one refactor. Built from the groups, not a separate folder-level match, which would miss duplicates across folders.
+- **Dismissals.** A way to mark a group "leave this alone" so it stops returning to the top.
+
+Left out for now: AI filtering of results, embeddings, caching, CI templates, visual map.

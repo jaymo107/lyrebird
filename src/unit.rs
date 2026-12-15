@@ -1,0 +1,247 @@
+use crate::language::Language;
+use std::borrow::Cow;
+use tree_sitter::{Node, Parser};
+
+pub struct Function {
+    pub file: usize,
+    pub name: String,
+    pub lines: (usize, usize),
+    pub bytes: (usize, usize),
+    pub shape: Vec<u64>,
+    pub names: Vec<u64>,
+    pub single_statement: bool,
+}
+
+pub struct Statement {
+    pub lines: (usize, usize),
+    pub bytes: (usize, usize),
+    pub tokens: usize,
+    pub shape: u64,
+    pub names: u64,
+}
+
+pub struct Block {
+    pub file: usize,
+    pub function: String,
+    pub statements: Vec<Statement>,
+}
+
+#[derive(Default)]
+pub struct Parsed {
+    pub functions: Vec<Function>,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Default)]
+struct Tokens {
+    shape: Vec<u64>,
+    names: Vec<u64>,
+}
+
+fn hash(language: &Language, text: &str) -> u64 {
+    fold(
+        0xcbf29ce484222325 ^ language.id,
+        text.bytes().map(u64::from),
+    )
+}
+
+pub fn fold(seed: u64, values: impl IntoIterator<Item = u64>) -> u64 {
+    values
+        .into_iter()
+        .fold(seed, |acc, value| (acc ^ value).wrapping_mul(0x100000001b3))
+}
+
+pub fn parse(language: &Language, source: &[u8], file: usize) -> Parsed {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language.grammar)
+        .expect("grammar matches the tree-sitter version");
+    let mut parsed = Parsed::default();
+    if let Some(tree) = parser.parse(source, None) {
+        collect(language, tree.root_node(), source, file, "", &mut parsed);
+    }
+    parsed
+}
+
+fn collect(
+    language: &Language,
+    node: Node,
+    source: &[u8],
+    file: usize,
+    enclosing: &str,
+    parsed: &mut Parsed,
+) {
+    let name;
+    let mut enclosing = enclosing;
+    if language.functions.contains(&node.kind()) {
+        name = text(node.child_by_field_name("name").unwrap_or(node), source);
+        enclosing = &name;
+        if let Some(function) = function(language, node, source, file, enclosing) {
+            parsed.functions.push(function);
+        }
+    }
+    if language.blocks.contains(&node.kind()) {
+        parsed
+            .blocks
+            .push(block(language, node, source, file, enclosing));
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect(language, child, source, file, enclosing, parsed);
+    }
+}
+
+fn function(
+    language: &Language,
+    node: Node,
+    source: &[u8],
+    file: usize,
+    name: &str,
+) -> Option<Function> {
+    let body = node.child_by_field_name("body")?;
+    if statements(language, body).is_empty() {
+        return None;
+    }
+    let mut tokens = Tokens::default();
+    walk(
+        language,
+        node,
+        source,
+        node.child_by_field_name("name"),
+        &mut tokens,
+    );
+    Some(Function {
+        file,
+        name: name.to_string(),
+        lines: lines(node),
+        bytes: (node.start_byte(), node.end_byte()),
+        shape: tokens.shape,
+        names: tokens.names,
+        single_statement: statements(language, body).len() == 1,
+    })
+}
+
+fn block(language: &Language, node: Node, source: &[u8], file: usize, function: &str) -> Block {
+    let statements = statements(language, node)
+        .into_iter()
+        .map(|statement| {
+            let mut tokens = Tokens::default();
+            walk(language, statement, source, None, &mut tokens);
+            Statement {
+                lines: lines(statement),
+                bytes: (statement.start_byte(), statement.end_byte()),
+                tokens: tokens.shape.len(),
+                shape: fold(0, tokens.shape),
+                names: fold(0, tokens.names),
+            }
+        })
+        .collect();
+    Block {
+        file,
+        function: function.to_string(),
+        statements,
+    }
+}
+
+fn statements<'a>(language: &Language, block: Node<'a>) -> Vec<Node<'a>> {
+    let mut cursor = block.walk();
+    block
+        .named_children(&mut cursor)
+        .filter(|child| !language.ignored.contains(&child.kind()))
+        .collect()
+}
+
+fn lines(node: Node) -> (usize, usize) {
+    (node.start_position().row + 1, node.end_position().row + 1)
+}
+
+fn text<'a>(node: Node, source: &'a [u8]) -> Cow<'a, str> {
+    String::from_utf8_lossy(&source[node.byte_range()])
+}
+
+fn is_operator(kind: &str) -> bool {
+    kind.chars().all(|c| "+-*/%=<>!&|^~?.:@".contains(c))
+}
+
+fn leaf_label(language: &Language, node: Node, source: &[u8]) -> Option<(&'static str, bool)> {
+    let kind = node.kind();
+    if language.variables.contains(&kind) {
+        let this = source[node.byte_range()] == *language.receiver.as_bytes();
+        return Some((if this { "this" } else { "var" }, false));
+    }
+    if language.literals.contains(&kind) {
+        return Some(("lit", false));
+    }
+    language.names.contains(&kind).then_some(("id", true))
+}
+
+fn walk(language: &Language, node: Node, source: &[u8], skip: Option<Node>, out: &mut Tokens) {
+    let kind = node.kind();
+    if language.ignored.contains(&kind) || skip.is_some_and(|skipped| skipped.id() == node.id()) {
+        return;
+    }
+    if !node.is_named() {
+        if is_operator(kind) {
+            out.shape.push(hash(language, kind));
+            out.names.push(hash(language, kind));
+        }
+        return;
+    }
+    if let Some((label, keeps_text)) = leaf_label(language, node, source) {
+        out.shape.push(hash(language, label));
+        out.names.push(if keeps_text {
+            hash(language, &text(node, source))
+        } else {
+            hash(language, label)
+        });
+        return;
+    }
+    out.shape.push(hash(language, kind));
+    out.names.push(hash(language, kind));
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        walk(language, child, source, skip, out);
+    }
+}
+
+pub fn leaves(language: &Language, source: &[u8], bytes: (usize, usize)) -> Vec<String> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language.grammar)
+        .expect("grammar matches the tree-sitter version");
+    let mut found = Vec::new();
+    if let Some(tree) = parser.parse(source, None) {
+        collect_leaves(language, tree.root_node(), source, bytes, None, &mut found);
+    }
+    found
+}
+
+fn collect_leaves(
+    language: &Language,
+    node: Node,
+    source: &[u8],
+    bytes: (usize, usize),
+    skip: Option<Node>,
+    found: &mut Vec<String>,
+) {
+    if node.end_byte() <= bytes.0
+        || node.start_byte() >= bytes.1
+        || language.ignored.contains(&node.kind())
+        || skip.is_some_and(|skipped| skipped.id() == node.id())
+    {
+        return;
+    }
+    if leaf_label(language, node, source).is_some() {
+        found.push(text(node, source).into_owned());
+        return;
+    }
+    let skip = if language.functions.contains(&node.kind()) {
+        node.child_by_field_name("name")
+    } else {
+        None
+    };
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect_leaves(language, child, source, bytes, skip, found);
+    }
+}
