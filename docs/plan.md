@@ -87,19 +87,43 @@ struct Language {            // a connector is data, not behaviour
     variables: &'static [&'static str],
     literals: &'static [&'static str],
     names: &'static [&'static str],
-    ignored: &'static [&'static str],     // comments, attributes
+    ignored: &'static [&'static str],     // comments, attributes, imports
+    returns: &'static [&'static str],
+    closures: &'static [&'static str],    // a return inside one does not leave the passage
+    called: &'static [ChildOf],           // (parent, field) where a variable is really a name
+    named_by: &'static [ChildOf],         // (parent, field) that names a function held in a variable
+    skipped_files: &'static [&'static str],
+    minified_line: Option<usize>,         // skip files whose average line is longer: committed build output
+    embedded_in: Option<(&'static str, &'static str)>, // <script> in Vue; the rest is blanked so lines stay right
 }
 ```
 
     src/main.rs  language.rs  unit.rs  matching.rs  changed.rs  report.rs    tests/fixtures/php/
 
-Crates: tree-sitter, tree-sitter-php, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
+Crates: tree-sitter, tree-sitter-php, tree-sitter-typescript, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
 
-**Connector boundary.** Everything language-specific lives in `language.rs`; matching, grouping and reports never know which language they are reading. Languages are only compared with themselves.
+**Connector boundary.** Everything language-specific lives in `language.rs`; matching, grouping and reports never know which language they are reading. Connectors that share an `id` are compared with each other, and no others.
 
-Two things only a second language can settle, so they wait for the Python connector:
-- In Python and JavaScript, variables and method names share one node kind (`identifier`). A list of node kinds cannot tell them apart, so the connector will probably need parent/field rules too.
-- Whether thresholds need to differ per language. If so they become connector fields.
+TypeScript, JavaScript and Vue scripts share one token space, so a copy moved between them is found. What the second language settled:
+- Variables and called functions share one node kind (`identifier`), so `called` looks at the parent. Python will need the same.
+- The PHP thresholds carry over. Planted copies, up to 300 functions per app, cut out and edited as text rather than with a parser, so not directly comparable with the PHP table:
+
+| Edit | Private Vue app | Koel |
+|---|---|---|
+| drift medium | 83% | 75% |
+| method names changed | 90% | 87% |
+| one line added | 91% | 85% |
+| one statement removed | 91% | 89% |
+| pasted into bigger function | 79% | 80% |
+| renamed variables | 98% | 95% |
+| three lines added | 91% | 85% |
+| two statements swapped | 91% | 93% |
+
+Functions nested inside each other never match. Before that rule, a composable matched its own callbacks.
+
+JSX inside a Vue script (`lang="tsx"`) is not understood: those functions are missed, and only the passages around them are compared.
+
+Known TypeScript noise: runs of unrelated constants (`const A = 1; const B = 2;`) share a shape and can rank mid-list. One visible group in each app.
 
 Frameworks: rarity weighting already plays down each repo's own boilerplate. Add framework tuning only where measurements show noise it does not handle.
 
@@ -109,7 +133,8 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 
 1. Paging: `scan --from 22` continues where the last page stopped.
 2. Agent-in-the-loop test: does an agent adding a feature reuse more code when it has `check`?
-3. Python connector. Check: no changes outside `language.rs` and fixtures.
+3. Python connector. Check: no changes outside `language.rs` and tests.
+4. A proper planter for TypeScript, so its recall can be compared with PHP's.
 
 Later, all without AI:
 - **Roll-ups.** Classes or folders that share several groups, shown as one line (`Actions/Orders <-> Actions/Refunds: 6 groups`), so related findings read as one refactor. Built from the groups, not a separate folder-level match, which would miss duplicates across folders.

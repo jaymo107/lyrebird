@@ -1,6 +1,6 @@
 use crate::unit::{Block, Function, Returns, Statement, fold};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const RUN_LENGTHS: [usize; 2] = [8, 5];
 const MIN_EVIDENCE_RUNS: f64 = 20.0;
@@ -119,6 +119,7 @@ pub struct Matcher<'a> {
     files: &'a [String],
     classes: Vec<Vec<usize>>,
     class_of: Vec<usize>,
+    nested: HashSet<(usize, usize)>,
     profiles: Vec<Profile>,
     weights: [Vec<f64>; 2],
     postings: [Vec<Vec<usize>>; 2],
@@ -137,6 +138,19 @@ fn run_ids(tokens: &[u64], length: usize, interner: &mut HashMap<u64, usize>) ->
     let mut runs: Vec<_> = counts.into_iter().collect();
     runs.sort_unstable_by_key(|run| run.0);
     runs
+}
+
+fn nested_classes(functions: &[Function], class_of: &[usize]) -> HashSet<(usize, usize)> {
+    let mut nested = HashSet::new();
+    let mut around: Vec<usize> = Vec::new();
+    for (index, function) in functions.iter().enumerate() {
+        around.retain(|&outer| {
+            functions[outer].file == function.file && function.bytes.0 < functions[outer].bytes.1
+        });
+        nested.extend(around.iter().map(|&o| (class_of[o], class_of[index])));
+        around.push(index);
+    }
+    nested
 }
 
 impl<'a> Matcher<'a> {
@@ -205,6 +219,7 @@ impl<'a> Matcher<'a> {
             }
         }
         Matcher {
+            nested: nested_classes(functions, &class_of),
             functions,
             files,
             classes,
@@ -217,26 +232,33 @@ impl<'a> Matcher<'a> {
     }
 
     fn shared(&self, view: usize, a: usize, b: usize) -> f64 {
-        let (mut left, mut right) = (
-            self.profiles[a].runs[view].iter(),
-            self.profiles[b].runs[view].iter(),
-        );
-        let (mut x, mut y) = (left.next(), right.next());
+        let (a, b) = (&self.profiles[a].runs[view], &self.profiles[b].runs[view]);
+        let (small, mut large) = if a.len() <= b.len() {
+            (a, b.as_slice())
+        } else {
+            (b, a.as_slice())
+        };
         let mut sum = 0.0;
-        while let (Some(l), Some(r)) = (x, y) {
-            match l.0.cmp(&r.0) {
-                std::cmp::Ordering::Less => x = left.next(),
-                std::cmp::Ordering::Greater => y = right.next(),
-                std::cmp::Ordering::Equal => {
-                    sum += l.1.min(r.1);
-                    (x, y) = (left.next(), right.next());
-                }
+        for run in small {
+            let mut step = 1;
+            while step < large.len() && large[step].0 < run.0 {
+                step *= 2;
+            }
+            let reach = large.len().min(step + 1);
+            large = &large[large[..reach].partition_point(|other| other.0 < run.0)..];
+            match large.first() {
+                Some(other) if other.0 == run.0 => sum += run.1.min(other.1),
+                Some(_) => {}
+                None => break,
             }
         }
         sum
     }
 
     fn relate(&self, a: usize, b: usize, in_check: bool) -> Option<Match> {
+        if self.nested.contains(&(a, b)) || self.nested.contains(&(b, a)) {
+            return None;
+        }
         let (pa, pb) = (&self.profiles[a], &self.profiles[b]);
         let names_only = pa.single_statement || pb.single_statement;
         let view = usize::from(names_only);
@@ -459,8 +481,7 @@ impl<'a> Matcher<'a> {
         let mut groups: Vec<Group> = weaker
             .map(|cluster| self.group_of(cluster, loose, Tier::Related))
             .collect();
-        let grouped: std::collections::HashSet<usize> =
-            home.keys().chain(loose_home.keys()).copied().collect();
+        let grouped: HashSet<usize> = home.keys().chain(loose_home.keys()).copied().collect();
         let mut stray = Vec::new();
         for (a, edges) in loose.iter().enumerate() {
             let alone = |b: &usize| !grouped.contains(&a) || !grouped.contains(b);

@@ -1231,3 +1231,300 @@ fn the_next_level_count_matches_what_all_would_list() {
         "{exact}"
     );
 }
+
+const USE_QUEUE: &str = "export function useQueue(options: Options): Queue {
+  const items = ref<Item[]>([]);
+  const failed = ref<string | null>(null);
+
+  const flush = async (): Promise<void> => {
+    const batch = items.value.filter((item) => item.ready);
+    if (batch.length === 0) {
+      return;
+    }
+    const response = await api.send(options.url, { batch, token: options.token });
+    failed.value = response.ok ? null : response.reason;
+    items.value = items.value.slice(batch.length);
+  };
+
+  return { items, failed, flush };
+}
+";
+
+fn renamed(source: &str) -> String {
+    [
+        ("items", "jobs"),
+        ("failed", "broken"),
+        ("batch", "ready"),
+        ("response", "reply"),
+    ]
+    .iter()
+    .fold(source.to_string(), |text, (from, to)| {
+        text.replace(from, to)
+    })
+}
+
+fn vue(script: &str) -> String {
+    format!(
+        "<template>\n  <p :class=\"name\">{{{{ if (a) {{ }} }}}}</p>\n</template>\n\n<script setup lang=\"ts\">\n{script}</script>\n\n<style>\np {{ color: red }}\n</style>\n"
+    )
+}
+
+fn spans(report: &Value) -> Vec<Vec<String>> {
+    report["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| {
+            group["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    format!(
+                        "{}:{}-{} {}",
+                        m["path"].as_str().unwrap(),
+                        m["start"],
+                        m["end"],
+                        m["name"].as_str().unwrap()
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn scan_dir(dir: &std::path::Path, extra: &[&str]) -> Value {
+    let mut args = vec!["scan", "--json"];
+    args.extend(extra);
+    serde_json::from_slice(&run_in(&args, dir).stdout).unwrap()
+}
+
+#[test]
+fn renamed_copies_match_across_typescript_javascript_and_vue() {
+    let dir = temp_dir("typescript");
+    write(&dir, "a.ts", USE_QUEUE);
+    write(&dir, "b.tsx", &renamed(USE_QUEUE));
+    write(&dir, "c.vue", &vue(&renamed(USE_QUEUE)));
+    let report = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        spans(&report)[0],
+        [
+            "a.ts:1-16 useQueue",
+            "b.tsx:1-16 useQueue",
+            "c.vue:6-21 useQueue"
+        ]
+    );
+}
+
+#[test]
+fn functions_are_named_by_what_holds_them() {
+    let dir = temp_dir("named");
+    let body = USE_QUEUE
+        .split_once("> => ")
+        .unwrap()
+        .1
+        .split_once("\n\n")
+        .unwrap()
+        .0;
+    for (file, source) in [
+        ("a.ts", format!("const flush = async () => {body}\n")),
+        (
+            "b.ts",
+            format!("export default {{ send: async () => {body} }};\n"),
+        ),
+        (
+            "c.ts",
+            format!("class Queue {{ drain = async () => {body} }}\n"),
+        ),
+        ("d.ts", format!("onMounted(async () => {body});\n")),
+    ] {
+        write(&dir, file, &source);
+    }
+    let report = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let names: Vec<String> = spans(&report)[0]
+        .iter()
+        .map(|s| s.split_once(' ').unwrap().1.to_string())
+        .collect();
+    assert_eq!(names, ["flush", "send", "drain", "callback"]);
+}
+
+#[test]
+fn a_called_function_counts_as_a_name_and_a_variable_does_not() {
+    let call = |function: &str, variable: &str| {
+        let line = format!("{function}({variable}, {variable}.id);\n");
+        format!(
+            "export function run({variable}: Item) {{\n{}}}\n",
+            line.repeat(2)
+        )
+    };
+    for (function, variable, same) in [("save", "other", true), ("drop", "item", false)] {
+        let dir = temp_dir("called");
+        write(&dir, "a.ts", &call("save", "item"));
+        write(&dir, "b.ts", &call(function, variable));
+        write(&dir, "c.ts", &call("save", "item"));
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        let b_matches = spans(&report)
+            .iter()
+            .flatten()
+            .any(|span| span.starts_with("b.ts"));
+        assert_eq!(b_matches, same, "{function} {variable}: {report}");
+    }
+}
+
+#[test]
+fn a_function_never_matches_one_inside_it() {
+    let dir = temp_dir("nested");
+    let inner = USE_QUEUE.replace("export function useQueue", "function inner");
+    write(
+        &dir,
+        "a.ts",
+        &format!(
+            "export function outer(options: Options) {{\n{inner}\nreturn inner(options);\n}}\n"
+        ),
+    );
+    for level in ["exact", "similar", "related"] {
+        assert_eq!(
+            spans(&scan_dir(&dir, &["--level", level])),
+            Vec::<Vec<String>>::new(),
+            "{level}"
+        );
+    }
+    let file = dir.join("a.ts");
+    let checked = run(&[
+        "check",
+        file.to_str().unwrap(),
+        "--root",
+        dir.to_str().unwrap(),
+    ]);
+    write(&dir, "b.ts", USE_QUEUE);
+    let with_copy = spans(&scan_dir(&dir, &[]));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(text(&checked).contains("no matches"), "{}", text(&checked));
+    assert_eq!(with_copy[0].len(), 2, "{with_copy:?}");
+    assert!(with_copy[0][1].starts_with("b.ts:1-16"), "{with_copy:?}");
+}
+
+#[test]
+fn frontend_tests_and_minified_files_are_skipped_unless_checked() {
+    let dir = temp_dir("frontend-skips");
+    for name in ["a.ts", "a.test.ts", "a.spec.ts", "a.min.js"] {
+        write(&dir, name, USE_QUEUE);
+    }
+    std::fs::create_dir(dir.join("node_modules")).unwrap();
+    write(&dir.join("node_modules"), "b.ts", USE_QUEUE);
+    let bundle = USE_QUEUE.replace('\n', " ");
+    write(&dir, "bundle-D23ksy47.mjs", &bundle);
+    write(
+        &dir,
+        "icon.vue",
+        &format!("<template><path d=\"{}\" /></template>", "M1 2".repeat(400)),
+    );
+    let report = scan_dir(&dir, &[]);
+    let file = dir.join("a.test.ts");
+    let checked = text(&run(&[
+        "check",
+        file.to_str().unwrap(),
+        "--root",
+        dir.to_str().unwrap(),
+    ]));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report["files"], 2, "a.ts and icon.vue: {report}");
+    assert!(
+        checked.contains("exact 1.00 a.ts:1-16 useQueue"),
+        "{checked}"
+    );
+}
+
+#[test]
+fn a_fix_in_one_vue_file_names_the_copy_in_another() {
+    let script = vue(USE_QUEUE);
+    let dir = project(
+        "changed-vue",
+        &[("A.vue", script.clone()), ("B.vue", script)],
+    );
+    edit(
+        &dir,
+        "A.vue",
+        "batch.length === 0",
+        "batch.length < options.minimum",
+    );
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    assert!(
+        out.contains("unchanged") && out.contains("B.vue:6-21 useQueue"),
+        "{out}"
+    );
+    assert!(
+        out.contains("still has 12: if (batch.length === 0) {"),
+        "{out}"
+    );
+}
+
+#[test]
+fn passages_outside_functions_are_listed_without_a_name_and_imports_are_ignored() {
+    let dir = temp_dir("top-level");
+    let body = "const form = useForm({ title: '', brand: null });
+const open = ref<boolean>(false);
+const total = computed(() => form.brand?.members.length ?? 0);
+watch(open, () => form.reset());
+defineExpose({ open, total, submit: form.submit });";
+    let imports: String = (0..9)
+        .map(|n| format!("import Item{n} = App.Data.Item{n};\n"))
+        .collect();
+    for (file, name) in [("a.vue", "first"), ("b.vue", "second")] {
+        let script = format!("{imports}track('{name}', {name}.value.id);\n{body}\n");
+        let source = vue(&script).replace(
+            "<script setup",
+            "<script generic=\"T extends Record<string, Item>\" setup",
+        );
+        write(&dir, file, &source);
+    }
+    let out = text(&run_in(&["scan", "--all"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(out.contains("  a.vue:15-20\n  b.vue:15-20\n"), "{out}");
+    assert_eq!(out.matches("a.vue").count(), 1, "{out}");
+}
+
+#[test]
+fn only_real_script_tags_start_vue_code() {
+    let plain = vue(USE_QUEUE);
+    for (name, from, to) in [
+        (
+            "comment",
+            "<template>\n",
+            "<template><!-- was in <script> `once` -->\n",
+        ),
+        (
+            "component",
+            "<template>\n",
+            "<template><scripts-list title=\"`\" />\n",
+        ),
+        (
+            "self-closing",
+            "<script setup",
+            "<script src=\"x.js\" /> ` <script setup",
+        ),
+        (
+            "single-quotes",
+            "<script setup",
+            "<script data-x='a>`b' setup",
+        ),
+    ] {
+        let dir = temp_dir(&format!("script-{name}"));
+        write(&dir, "a.vue", &plain);
+        let odd = plain.replacen(from, to, 1);
+        assert_ne!(odd, plain, "{name}");
+        write(&dir, "b.vue", &odd);
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(report["groups"][0]["similarity"], 1.0, "{name}: {report}");
+        assert_eq!(
+            spans(&report)[0],
+            ["a.vue:6-21 useQueue", "b.vue:6-21 useQueue"],
+            "{name}"
+        );
+        assert_eq!(report["groups"][0]["differs"], "identical", "{name}");
+    }
+}
