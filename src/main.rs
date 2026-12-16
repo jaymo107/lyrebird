@@ -10,15 +10,24 @@ use language::Language;
 use matching::{Group, Matcher, Member, Tier, statement_groups};
 use report::Report;
 use std::collections::HashMap;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 macro_rules! output {
     ($($arg:tt)*) => {
-        if std::io::Write::write_fmt(&mut std::io::stdout(), format_args!($($arg)*)).is_err() {
-            std::process::exit(0);
-        }
+        write_output(format_args!($($arg)*))?
     };
+}
+
+fn write_output(text: std::fmt::Arguments) -> Result<(), String> {
+    let mut stdout = std::io::stdout().lock();
+    match stdout.write_fmt(text).and_then(|()| stdout.flush()) {
+        Err(error) if error.kind() != ErrorKind::BrokenPipe => {
+            Err(format!("cannot write output: {error}"))
+        }
+        _ => Ok(()),
+    }
 }
 
 const SKIPPED_DIRECTORIES: [&str; 3] = ["node_modules", "tests", "test"];
@@ -92,7 +101,7 @@ fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
         })
         .build();
     let mut paths: Vec<PathBuf> = walk
-        .filter_map(Result::ok)
+        .filter_map(|entry| entry.map_err(|error| eprintln!("warning: {error}")).ok())
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| language::for_path(languages, path).is_some())

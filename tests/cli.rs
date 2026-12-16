@@ -979,3 +979,81 @@ fn changed_output_is_identical_between_runs() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_difference_in_a_late_copy_is_not_called_identical() {
+    let dir = temp_dir("late-difference");
+    for (number, verb) in ["add", "add", "add", "add", "add", "remove"]
+        .iter()
+        .enumerate()
+    {
+        let body = format!("{}$this->log->record('{verb}');", repeated("+", 12));
+        write(
+            &dir,
+            &format!("C{number}.php"),
+            &function_file(&format!("C{number}"), &body),
+        );
+    }
+    let output = text(&run(&["scan", dir.to_str().unwrap()]));
+    assert!(output.contains("'add'|'remove'"), "{output}");
+}
+
+#[test]
+fn differing_keywords_are_not_called_identical() {
+    for (name, left, right) in [
+        ("boolean", "true", "false"),
+        ("cast", "(int) $price", "(string) $price"),
+        ("operator", "$price and $quantity", "$price or $quantity"),
+    ] {
+        let dir = temp_dir(&format!("keyword-{name}"));
+        for (class, value) in [("A", left), ("B", right)] {
+            let sums: String = OPERATORS.iter().map(|sign| repeated(sign, 1)).collect();
+            let body = format!("{sums}$this->paid = ({value});");
+            write(&dir, &format!("{class}.php"), &function_file(class, &body));
+        }
+        let output = text(&run(&["scan", dir.to_str().unwrap()]));
+        assert!(output.contains("differs: "), "{name}: {output}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_folder_is_reported() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("unreadable-folder");
+    let secret = dir.join("secret");
+    std::fs::create_dir(&secret).unwrap();
+    let allow = |mode| {
+        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o000);
+    let output = run(&["scan", dir.to_str().unwrap()]);
+    allow(0o755);
+    let warnings = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success());
+    assert!(warnings.contains("secret"), "{warnings}");
+}
+
+#[cfg(unix)]
+#[test]
+fn output_problems_do_not_look_like_success() {
+    let dir = temp_dir("output-problems");
+    let shell = |script: &str| {
+        Command::new("sh")
+            .args(["-c", script, env!("CARGO_BIN_EXE_lyrebird"), FIXTURES])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+    };
+    let full = shell("trap '' XFSZ; ulimit -f 0; \"$0\" scan \"$1\" --json > report.json");
+    assert_eq!(full.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&full.stderr).contains("cannot write"));
+
+    let closed = Command::new(env!("CARGO_BIN_EXE_lyrebird"))
+        .args(["check", &format!("{FIXTURES}/pairs/Invoice.php")])
+        .args(["--root", FIXTURES, "--fail"])
+        .stdout(std::io::pipe().unwrap().1)
+        .status()
+        .unwrap();
+    assert_eq!(closed.code(), Some(1));
+}

@@ -232,7 +232,8 @@ fn collect_leaves(
     {
         return;
     }
-    if leaf_label(language, node, source).is_some() {
+    let keyword = node.child_count() == 0 && text(node, source).starts_with(char::is_alphabetic);
+    if keyword || leaf_label(language, node, source).is_some() {
         found.push(text(node, source).into_owned());
         return;
     }

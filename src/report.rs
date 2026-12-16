@@ -10,7 +10,6 @@ const NOTE_RESERVE: usize = 170;
 const DIFFERENCES_SHOWN: usize = 3;
 const VALUES_SHOWN: usize = 4;
 const VALUE_WIDTH: usize = 24;
-const COMPARED_MEMBERS: usize = 4;
 
 #[derive(Serialize, Deserialize)]
 pub struct Report {
@@ -71,7 +70,6 @@ fn differences(group: &Group, root: &Path, languages: &[Language]) -> String {
     let leaves: Vec<Vec<String>> = group
         .members
         .iter()
-        .take(COMPARED_MEMBERS)
         .map(|member| {
             let source = std::fs::read(root.join(&member.path)).unwrap_or_default();
             language::for_path(languages, Path::new(&member.path))
