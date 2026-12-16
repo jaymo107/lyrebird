@@ -239,7 +239,7 @@ The same for blocks of Vue template with at least 12 tags and attributes. Koel w
 |---|---:|---:|---:|
 | Text and values changed | 99% | 100% | 96% |
 | Class lists changed | 99% | 100% | 96% |
-| One attribute added | 98% | 98% | 93% |
+| One attribute added | 98% | 98% | 94% |
 | One attribute removed | 95% | 98% | 87% |
 | One element added | 98% | 99% | 92% |
 | One element removed | 90% | 94% | 84% |
