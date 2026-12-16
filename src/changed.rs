@@ -1,8 +1,8 @@
 use crate::matching::{Match, Matcher, Tier};
-use crate::unit::{self, Signatures};
-use crate::{Corpus, language, load, read};
+use crate::unit::{self, Function, Signatures};
+use crate::{Corpus, language, load, matchers, read};
 use language::Language;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -174,16 +174,14 @@ fn changes(root: &Path, base: &str, languages: &[Language]) -> Result<Changes, S
     };
     for (name, mut hunks) in diff(root, &sha)? {
         let path = root.join(&name);
-        let Some(language) = language::for_path(languages, &path) else {
-            continue;
-        };
-        if !path.is_file() {
+        let mut known = language::for_path(languages, &path).peekable();
+        if known.peek().is_none() || !path.is_file() {
             continue;
         }
         let old = git(root, &["show", &format!("{sha}:./{name}")])?;
         let (before, after) = (
-            unit::line_signatures(language, &old),
-            unit::line_signatures(language, &read(&path)),
+            unit::signatures(known.clone(), &old),
+            unit::signatures(known, &read(&path)),
         );
         hunks.iter_mut().for_each(|hunk| hunk.fill(&before, &after));
         changes.old.insert(path.clone(), old);
@@ -210,10 +208,8 @@ impl Sources<'_> {
         self.cache.entry(file).or_insert_with(|| {
             let path = self.root.join(&self.corpus.files[file]);
             let bytes = self.old.get(&path).cloned().unwrap_or_else(|| read(&path));
-            let language = language::for_path(self.languages, &path)
-                .expect("corpus files are chosen by extension");
             Source {
-                signatures: unit::line_signatures(language, &bytes),
+                signatures: unit::signatures(language::for_path(self.languages, &path), &bytes),
                 lines: String::from_utf8_lossy(&bytes)
                     .lines()
                     .map(str::to_string)
@@ -307,8 +303,9 @@ struct Shown {
 
 struct Context<'a> {
     corpus: &'a Corpus,
+    functions: &'a [Function],
     matcher: Matcher<'a>,
-    hunks: HashMap<usize, Vec<Hunk>>,
+    hunks: &'a HashMap<usize, Vec<Hunk>>,
     touched: Vec<bool>,
     sources: Sources<'a>,
     level: Tier,
@@ -316,7 +313,7 @@ struct Context<'a> {
 
 impl Context<'_> {
     fn shown(&mut self, index: usize) -> Vec<Shown> {
-        let function = &self.corpus.functions[index];
+        let function = &self.functions[index];
         let signatures = &self.sources.get(function.file).signatures;
         let probes: Vec<Probe> = self.hunks[&function.file]
             .iter()
@@ -325,7 +322,7 @@ impl Context<'_> {
             .collect();
         let mut shown = Vec::new();
         for (other, found) in self.matcher.best_matches(index, self.level) {
-            let sibling = &self.corpus.functions[other];
+            let sibling = &self.functions[other];
             let nested = sibling.file == function.file
                 && sibling.lines.0 <= function.lines.1
                 && function.lines.0 <= sibling.lines.1;
@@ -356,8 +353,8 @@ impl Context<'_> {
     }
 
     fn render(&mut self, out: &mut String, index: usize, shown: &[Shown]) {
-        let function = &self.corpus.functions[index];
-        let hunks = &self.hunks;
+        let function = &self.functions[index];
+        let hunks = self.hunks;
         let current =
             |file: usize, line: usize| hunks.get(&file).map_or(line, |hunks| shifted(hunks, line));
         writeln!(
@@ -370,7 +367,7 @@ impl Context<'_> {
         )
         .expect("writing to a String");
         for item in shown.iter().take(STALE_SHOWN) {
-            let other = &self.corpus.functions[item.other];
+            let other = &self.functions[item.other];
             writeln!(
                 out,
                 "  unchanged {} {:.2} {}:{}-{} {}",
@@ -417,45 +414,84 @@ pub fn run(root: &Path, base: &str, level: Tier) -> Result<(String, bool), Strin
         .enumerate()
         .filter_map(|(file, name)| Some((file, changes.hunks.remove(&root.join(name))?)))
         .collect();
-    let touched: Vec<bool> = corpus
-        .functions
-        .iter()
-        .map(|function| {
-            hunks.get(&function.file).is_some_and(|hunks| {
-                hunks
-                    .iter()
-                    .any(|hunk| hunk.live() && hunk.touches(function.lines))
-            })
-        })
-        .collect();
-    let mut context = Context {
-        corpus: &corpus,
-        matcher: Matcher::new(&corpus.functions, &corpus.files),
-        hunks,
-        touched,
-        sources: Sources {
-            root,
-            corpus: &corpus,
-            old: &changes.old,
-            languages: &languages,
-            cache: HashMap::new(),
-        },
-        level,
-    };
     let (mut out, mut stale) = (String::new(), false);
-    for index in 0..corpus.functions.len() {
-        if !context.touched[index] {
-            continue;
+    let halves = [&corpus.code, &corpus.markup];
+    for (half, matcher) in halves.into_iter().zip(matchers(&corpus)) {
+        let touched: Vec<bool> = half
+            .functions
+            .iter()
+            .map(|function| {
+                hunks.get(&function.file).is_some_and(|hunks| {
+                    hunks
+                        .iter()
+                        .any(|hunk| hunk.live() && hunk.touches(function.lines))
+                })
+            })
+            .collect();
+        let markup = matcher.kind.is_markup();
+        let mut context = Context {
+            corpus: &corpus,
+            functions: &half.functions,
+            matcher,
+            hunks: &hunks,
+            touched,
+            sources: Sources {
+                root,
+                corpus: &corpus,
+                old: &changes.old,
+                languages: &languages,
+                cache: HashMap::new(),
+            },
+            level,
+        };
+        let mut found: Vec<(usize, Vec<Shown>)> = Vec::new();
+        for index in 0..half.functions.len() {
+            if context.touched[index] {
+                found.push((index, context.shown(index)));
+            }
         }
-        let shown = context.shown(index);
-        if shown.is_empty() {
-            continue;
+        found.retain(|(_, shown)| !shown.is_empty());
+        if markup {
+            found = innermost(&half.functions, found);
         }
-        stale |= shown.iter().any(|item| item.stale.is_some());
-        context.render(&mut out, index, &shown);
+        for (index, shown) in found {
+            stale |= shown.iter().any(|item| item.stale.is_some());
+            context.render(&mut out, index, &shown);
+        }
     }
     if out.is_empty() {
         out.push_str("no unchanged copies to look at\n");
     }
     Ok((out, stale))
+}
+
+/// An edit touches every element around it. Keep the closest one that names each old line, or the
+/// closest with a copy when nothing around the edit has an old line.
+fn innermost(elements: &[Function], found: Vec<(usize, Vec<Shown>)>) -> Vec<(usize, Vec<Shown>)> {
+    let is_stale = |shown: &[Shown]| shown.iter().any(|item| item.stale.is_some());
+    let (strong, weak): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .rev()
+        .partition(|(_, shown)| is_stale(shown));
+    let mut kept: Vec<(usize, Vec<Shown>)> = Vec::new();
+    let mut named = HashSet::new();
+    for (index, mut shown) in strong {
+        shown.retain(|item| {
+            let line = item.stale.as_ref().map(|stale| stale.line);
+            named.insert((elements[item.other].file, line))
+        });
+        if !shown.is_empty() {
+            kept.push((index, shown));
+        }
+    }
+    for (index, shown) in weak {
+        let (file, (start, end)) = (elements[index].file, elements[index].bytes);
+        let overlaps =
+            |other: &Function| other.file == file && other.bytes.0 < end && start < other.bytes.1;
+        if !kept.iter().any(|(other, _)| overlaps(&elements[*other])) {
+            kept.push((index, shown));
+        }
+    }
+    kept.sort_by_key(|(index, _)| *index);
+    kept
 }

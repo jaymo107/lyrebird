@@ -24,6 +24,23 @@ const FUNCTION_REMAINS_LINES: usize = 3;
 pub enum Kind {
     Functions,
     Statements,
+    Elements,
+    Siblings,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Functions => "functions",
+            Kind::Statements => "statements",
+            Kind::Elements => "elements",
+            Kind::Siblings => "siblings",
+        }
+    }
+
+    pub fn is_markup(self) -> bool {
+        matches!(self, Kind::Elements | Kind::Siblings)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, PartialOrd, clap::ValueEnum)]
@@ -60,6 +77,12 @@ pub struct Member {
     pub name: String,
     #[serde(skip)]
     pub bytes: (usize, usize),
+}
+
+impl Member {
+    pub fn contains(&self, other: &Member) -> bool {
+        self.path == other.path && self.start <= other.start && other.end <= self.end
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -115,6 +138,7 @@ struct Profile {
 }
 
 pub struct Matcher<'a> {
+    pub kind: Kind,
     functions: &'a [Function],
     files: &'a [String],
     classes: Vec<Vec<usize>>,
@@ -154,7 +178,7 @@ fn nested_classes(functions: &[Function], class_of: &[usize]) -> HashSet<(usize,
 }
 
 impl<'a> Matcher<'a> {
-    pub fn new(functions: &'a [Function], files: &'a [String]) -> Self {
+    pub fn new(kind: Kind, functions: &'a [Function], files: &'a [String]) -> Self {
         let mut classes: Vec<Vec<usize>> = Vec::new();
         let mut class_of = Vec::new();
         let mut by_key = HashMap::new();
@@ -219,6 +243,7 @@ impl<'a> Matcher<'a> {
             }
         }
         Matcher {
+            kind,
             nested: nested_classes(functions, &class_of),
             functions,
             files,
@@ -543,19 +568,12 @@ impl<'a> Matcher<'a> {
             .collect();
         let similarity = pairs.iter().fold(1.0, |low: f64, edge| low.min(edge.0));
         let evidence = pairs.iter().fold(f64::MAX, |low, edge| low.min(edge.1));
-        let remains = if similarity < 1.0 {
+        let remains = if similarity < 1.0 && !self.kind.is_markup() {
             members.len() * FUNCTION_REMAINS_LINES
         } else {
             0
         };
-        group(
-            Kind::Functions,
-            tier,
-            similarity,
-            evidence,
-            remains,
-            members,
-        )
+        group(self.kind, tier, similarity, evidence, remains, members)
     }
 }
 
@@ -595,7 +613,7 @@ struct Run {
     by_names: bool,
 }
 
-pub fn statement_groups(blocks: &[Block], files: &[String]) -> Vec<Group> {
+pub fn statement_groups(kind: Kind, blocks: &[Block], files: &[String]) -> Vec<Group> {
     let mut runs = Vec::new();
     for (block_index, block) in blocks.iter().enumerate() {
         for first in 0..block.statements.len() {
@@ -626,7 +644,7 @@ pub fn statement_groups(blocks: &[Block], files: &[String]) -> Vec<Group> {
     }
     runs.sort_unstable_by_key(|run| run.key);
     runs.chunk_by(|a, b| a.key == b.key)
-        .filter_map(|same| run_group(same, blocks, files))
+        .filter_map(|same| run_group(kind, same, blocks, files))
         .collect()
 }
 
@@ -635,7 +653,7 @@ fn exits_early(run: &[Statement]) -> bool {
         && run.iter().all(|s| s.returns != Returns::Always)
 }
 
-fn run_group(same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> {
+fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> {
     let tokens = same[0].tokens;
     let needed = if same[0].by_names && tokens < SAME_SHAPE_TOKENS {
         SAME_NAMES_COPIES
@@ -674,12 +692,9 @@ fn run_group(same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> 
     } else {
         CALL_LINES
     };
-    Some(group(
-        Kind::Statements,
-        Tier::Exact,
-        1.0,
-        f64::MAX,
-        NEW_FUNCTION_LINES + members.len() * call,
-        members,
-    ))
+    let remains = match kind.is_markup() {
+        true => 0,
+        false => NEW_FUNCTION_LINES + members.len() * call,
+    };
+    Some(group(kind, Tier::Exact, 1.0, f64::MAX, remains, members))
 }

@@ -1,5 +1,6 @@
+use crate::component::Markup;
 use crate::language::{self, Language};
-use crate::matching::{Group, Kind, Member, Tier};
+use crate::matching::{Group, Member, Tier};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -62,34 +63,43 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
     });
 }
 
-pub fn describe(group: &mut Group, root: &Path, languages: &[Language]) {
+pub fn describe(group: &mut Group, root: &Path, languages: &[Language], markup: &mut Markup) {
     group.differs = if group.similarity < 1.0 {
         "structure differs".to_string()
+    } else if group.kind.is_markup() {
+        listed(markup.differing(&group.members))
     } else {
-        differences(group, root, languages)
+        listed(differences(group, root, languages))
     };
 }
 
-fn differences(group: &Group, root: &Path, languages: &[Language]) -> String {
+fn differences(group: &Group, root: &Path, languages: &[Language]) -> Vec<Vec<String>> {
     let leaves: Vec<Vec<String>> = group
         .members
         .iter()
         .map(|member| {
             let source = std::fs::read(root.join(&member.path)).unwrap_or_default();
             language::for_path(languages, Path::new(&member.path))
-                .map_or_else(Vec::new, |language| {
-                    crate::unit::leaves(language, &source, member.bytes)
-                })
+                .filter(|language| !language.markup)
+                .flat_map(|language| crate::unit::leaves(language, &source, member.bytes))
+                .map(|leaf| leaf.1)
+                .collect()
         })
         .collect();
     let width = leaves.iter().map(Vec::len).min().unwrap_or(0);
+    (0..width)
+        .map(|position| {
+            leaves
+                .iter()
+                .map(|member| member[position].clone())
+                .collect()
+        })
+        .collect()
+}
+
+fn listed(sets: Vec<Vec<String>>) -> String {
     let mut shown: Vec<String> = Vec::new();
-    for position in 0..width {
-        let mut values: Vec<&str> = leaves
-            .iter()
-            .map(|member| member[position].as_str())
-            .collect();
-        values.dedup();
+    for mut values in sets {
         values.sort_unstable();
         values.dedup();
         if values.len() > 1 {
@@ -117,13 +127,6 @@ fn differences(group: &Group, root: &Path, languages: &[Language]) -> String {
     }
 }
 
-fn kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Functions => "functions",
-        Kind::Statements => "statements",
-    }
-}
-
 fn block(number: usize, group: &Group, cap: usize) -> String {
     let weaker = if group.tier == Tier::Related {
         "related "
@@ -132,7 +135,7 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
     };
     let mut out = format!(
         "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}\n",
-        kind_label(group.kind),
+        group.kind.name(),
         group.members.len(),
         group.lines,
         group.removable,
@@ -160,6 +163,7 @@ pub fn text(
     report: &mut Report,
     root: &Path,
     languages: &[Language],
+    markup: &mut Markup,
     budget: Option<usize>,
     more: Option<(Tier, usize)>,
 ) -> String {
@@ -182,7 +186,7 @@ pub fn text(
             left.push(group.removable);
             continue;
         }
-        describe(group, root, languages);
+        describe(group, root, languages, markup);
         let mut entry = block(
             listed + 1,
             group,

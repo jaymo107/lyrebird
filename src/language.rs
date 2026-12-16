@@ -20,42 +20,179 @@ pub struct Language {
     pub called: &'static [ChildOf],
     pub named_by: &'static [ChildOf],
     pub skipped_files: &'static [&'static str],
-    pub embedded_in: Option<(&'static str, &'static str)>,
+    pub headers: &'static [&'static str],
+    pub fixed: &'static [&'static str],
+    pub slots: &'static [&'static str],
+    pub markup: bool,
+    pub prepare: fn(&[u8]) -> Cow<[u8]>,
 }
 
-impl Language {
-    pub fn code<'a>(&self, source: &'a [u8]) -> Cow<'a, [u8]> {
-        let Some((open, close)) = self.embedded_in else {
-            return Cow::Borrowed(source);
-        };
-        let find = |text: &str, from: usize| {
-            source[from..]
-                .windows(text.len())
-                .position(|window| window == text.as_bytes())
-                .map(|offset| from + offset)
-        };
-        let tag_end = |from: usize| {
-            let mut quoted = false;
-            source[from..]
-                .iter()
-                .position(|byte| {
-                    quoted ^= *byte == b'"';
-                    *byte == b'>' && !quoted
-                })
-                .map(|offset| from + offset)
-        };
-        let mut code: Vec<u8> = source
+type Bytes = std::ops::Range<usize>;
+
+const VOID_TAGS: [&str; 14] = [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
+
+fn find(source: &[u8], text: &str, from: usize) -> Option<usize> {
+    source[from..]
+        .windows(text.len())
+        .position(|window| window == text.as_bytes())
+        .map(|offset| from + offset)
+}
+
+fn blank(source: &[u8]) -> Vec<u8> {
+    source
+        .iter()
+        .map(|byte| if *byte == b'\n' { b'\n' } else { b' ' })
+        .collect()
+}
+
+fn vue_script(source: &[u8]) -> Cow<'_, [u8]> {
+    let tag_end = |from: usize| {
+        let mut quoted = false;
+        source[from..]
             .iter()
-            .map(|byte| if *byte == b'\n' { b'\n' } else { b' ' })
-            .collect();
-        let mut from = 0;
-        while let Some(start) = find(open, from).and_then(tag_end) {
-            let end = find(close, start).unwrap_or(source.len());
-            code[start + 1..end].copy_from_slice(&source[start + 1..end]);
-            from = end;
-        }
-        Cow::Owned(code)
+            .position(|byte| {
+                quoted ^= *byte == b'"';
+                *byte == b'>' && !quoted
+            })
+            .map(|offset| from + offset)
+    };
+    let mut code = blank(source);
+    let mut from = 0;
+    while let Some(start) = find(source, "<script", from).and_then(tag_end) {
+        let end = find(source, "</script>", start).unwrap_or(source.len());
+        code[start + 1..end].copy_from_slice(&source[start + 1..end]);
+        from = end;
     }
+    Cow::Owned(code)
+}
+
+struct Tag {
+    name: Bytes,
+    end: usize,
+    closing: bool,
+    self_closing: bool,
+}
+
+impl Tag {
+    fn at(source: &[u8], start: usize) -> Option<Tag> {
+        let closing = source.get(start + 1) == Some(&b'/');
+        let name = start + 1 + usize::from(closing);
+        if source[start] != b'<' || !source.get(name)?.is_ascii_alphabetic() {
+            return None;
+        }
+        let name_end = source[name..]
+            .iter()
+            .position(|byte| byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>'))
+            .map_or(source.len(), |offset| name + offset);
+        let mut quote = None;
+        let mut previous = b' ';
+        let end = source[name_end..]
+            .iter()
+            .position(|&byte| {
+                if quote.is_none() && previous == b'=' && matches!(byte, b'"' | b'\'') {
+                    quote = Some(byte);
+                } else if quote == Some(byte) {
+                    quote = None;
+                }
+                if !byte.is_ascii_whitespace() {
+                    previous = byte;
+                }
+                quote.is_none() && byte == b'>'
+            })
+            .map_or(source.len(), |offset| name_end + offset + 1);
+        Some(Tag {
+            name: name..name_end,
+            end,
+            closing,
+            self_closing: source[..end].ends_with(b"/>"),
+        })
+    }
+
+    // The HTML grammar ignores case and closes some tags by itself, so <Link> would be a void
+    // element. Vue does neither: give every other tag a name of the same length it does not know.
+    fn hide_name(&self, source: &[u8], code: &mut [u8]) {
+        let name = &source[self.name.clone()];
+        if VOID_TAGS.iter().any(|void| void.as_bytes() == name) {
+            return;
+        }
+        let hidden = &mut code[self.name.clone()];
+        match hidden {
+            [only] => *only = b'x',
+            [_, rest @ ..] => {
+                rest[0] = b'-';
+                rest.iter_mut()
+                    .filter(|byte| !byte.is_ascii_alphanumeric())
+                    .for_each(|byte| *byte = b'-');
+            }
+            [] => {}
+        }
+    }
+}
+
+fn hide_angles(source: &[u8], code: &mut [u8], range: Bytes) {
+    for at in range {
+        code[at] = match source[at] {
+            b'<' | b'>' | b'&' => b'_',
+            byte => byte,
+        };
+    }
+}
+
+fn vue_template(source: &[u8]) -> Cow<'_, [u8]> {
+    let mut code = blank(source);
+    let (mut at, mut templates_open) = (0, 0usize);
+    while at < source.len() {
+        let inside = templates_open > 0;
+        if source[at..].starts_with(b"<!--") {
+            at = find(source, "-->", at).map_or(source.len(), |end| end + 3);
+            continue;
+        }
+        if inside
+            && source[at..].starts_with(b"{{")
+            && let Some(end) = find(source, "}}", at)
+        {
+            hide_angles(source, &mut code, at..end + 2);
+            at = end + 2;
+            continue;
+        }
+        let Some(tag) = Tag::at(source, at) else {
+            if inside {
+                hide_angles(source, &mut code, at..at + 1);
+            }
+            at += 1;
+            continue;
+        };
+        let name = &source[tag.name.clone()];
+        let opens = !tag.closing && !tag.self_closing;
+        if name == b"template" && opens {
+            templates_open += 1;
+        } else if !inside {
+            let close = format!("</{}", String::from_utf8_lossy(name));
+            let body = opens.then(|| find(source, &close, tag.end)).flatten();
+            at = body.unwrap_or(tag.end);
+            continue;
+        }
+        code[at..tag.end].copy_from_slice(&source[at..tag.end]);
+        tag.hide_name(source, &mut code);
+        if name == b"template" && tag.closing {
+            templates_open -= 1;
+        }
+        at = tag.end;
+        if name == b"svg" && opens {
+            // One leaf, so drawings with the same structure are not copies of each other.
+            let end = find(source, "</svg", at).unwrap_or(source.len());
+            for (hidden, byte) in code[at..end].iter_mut().zip(&source[at..end]) {
+                if !byte.is_ascii_whitespace() {
+                    *hidden = b'_';
+                }
+            }
+            at = end;
+        }
+    }
+    Cow::Owned(code)
 }
 
 fn php() -> Language {
@@ -89,7 +226,11 @@ fn php() -> Language {
         called: &[],
         named_by: &[],
         skipped_files: &[],
-        embedded_in: None,
+        headers: &[],
+        fixed: &[],
+        slots: &[],
+        markup: false,
+        prepare: |source| Cow::Borrowed(source),
     }
 }
 
@@ -145,14 +286,44 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
             ("assignment_expression", "left"),
         ],
         skipped_files: &[".test.", ".spec.", ".min."],
-        embedded_in: None,
+        headers: &[],
+        fixed: &[],
+        slots: &[],
+        markup: false,
+        prepare: |source| Cow::Borrowed(source),
     }
 }
 
-fn vue() -> Language {
+fn vue_scripts() -> Language {
     Language {
-        embedded_in: Some(("<script", "</script>")),
+        prepare: vue_script,
         ..typescript(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), &["vue"])
+    }
+}
+
+fn vue_templates() -> Language {
+    Language {
+        id: 2,
+        dependencies: "node_modules",
+        receiver: "",
+        grammar: tree_sitter_html::LANGUAGE.into(),
+        extensions: &["vue"],
+        functions: &["element"],
+        blocks: &["element"],
+        variables: &[],
+        literals: &[],
+        names: &["quoted_attribute_value", "attribute_value", "text"],
+        ignored: &["erroneous_end_tag"],
+        returns: &[],
+        closures: &[],
+        called: &[],
+        named_by: &[],
+        skipped_files: &[".test.", ".spec.", ".min."],
+        headers: &["start_tag", "self_closing_tag", "end_tag"],
+        fixed: &["tag_name", "attribute_name", "end_tag"],
+        slots: &["#", "v-slot"],
+        markup: true,
+        prepare: vue_template,
     }
 }
 
@@ -167,13 +338,20 @@ pub fn all() -> Vec<Language> {
             tree_sitter_typescript::LANGUAGE_TSX.into(),
             &["tsx", "jsx", "js", "mjs", "cjs"],
         ),
-        vue(),
+        vue_scripts(),
+        vue_templates(),
     ]
 }
 
-pub fn for_path<'a>(languages: &'a [Language], path: &Path) -> Option<&'a Language> {
-    let extension = path.extension()?;
-    languages
-        .iter()
-        .find(|language| language.extensions.iter().any(|known| extension == *known))
+pub fn for_path<'a>(
+    languages: &'a [Language],
+    path: &Path,
+) -> impl Iterator<Item = &'a Language> + Clone {
+    let extension = path.extension().unwrap_or_default().to_owned();
+    languages.iter().filter(move |language| {
+        language
+            .extensions
+            .iter()
+            .any(|known| extension.as_os_str() == *known)
+    })
 }
