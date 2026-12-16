@@ -145,12 +145,11 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
 
 pub fn member_lines(out: &mut String, members: &[&Member], cap: usize) {
     for member in members.iter().take(cap) {
-        writeln!(
-            out,
+        let line = format!(
             "  {}:{}-{} {}",
             member.path, member.start, member.end, member.name
-        )
-        .expect("writing to a String");
+        );
+        writeln!(out, "{}", line.trim_end()).expect("writing to a String");
     }
     if members.len() > cap {
         writeln!(out, "  +{} more", members.len() - cap).expect("writing to a String");

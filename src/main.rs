@@ -30,7 +30,7 @@ fn write_output(text: std::fmt::Arguments) -> Result<(), String> {
     }
 }
 
-const SKIPPED_DIRECTORIES: [&str; 3] = ["node_modules", "tests", "test"];
+const SKIPPED_DIRECTORIES: [&str; 2] = ["tests", "test"];
 const STACK_BYTES: usize = 256 << 20;
 const MATCHES_SHOWN: usize = 3;
 
@@ -104,7 +104,11 @@ fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
         .filter_map(|entry| entry.map_err(|error| eprintln!("warning: {error}")).ok())
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .map(ignore::DirEntry::into_path)
-        .filter(|path| language::for_path(languages, path).is_some())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            language::for_path(languages, path)
+                .is_some_and(|language| !language.skipped_files.iter().any(|s| name.contains(s)))
+        })
         .collect();
     paths.sort();
     paths

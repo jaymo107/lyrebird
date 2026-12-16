@@ -22,7 +22,7 @@ cd lyrebird
 cargo install --path .
 ```
 
-That puts `lyrebird` on your path. Only PHP is supported so far.
+That puts `lyrebird` on your path. It reads PHP, TypeScript, JavaScript and the scripts in Vue files.
 
 ## Usage
 
@@ -188,6 +188,8 @@ Measured with version 0.1.0, before groups were ranked by what a merge would sav
 
 ### Finding edited copies
 
+These figures are for PHP.
+
 We copied up to 300 real Firefly III functions, edited each copy, and counted how many Lyrebird still matched to the original. Firefly III was not used to tune the matching.
 
 | Edit | Found |
@@ -209,7 +211,10 @@ We copied up to 300 real Firefly III functions, edited each copy, and counted ho
 - Copies of very short functions that have also been heavily edited.
 - It also can't tell you whether merging is a good idea. Two functions can look alike and have good reasons to stay apart.
 
-By default it skips `vendor`, `node_modules`, test directories and anything in `.gitignore`.
+- Vue templates and styles. Only the `<script>` part is read.
+- Copies between languages. PHP is only compared with PHP. TypeScript, JavaScript and Vue scripts are compared with each other.
+
+By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.spec.*` and `*.min.*` scripts, and anything in `.gitignore`.
 
 ## How it works
 
@@ -219,7 +224,7 @@ By default it skips `vendor`, `node_modules`, test directories and anything in `
 4. Repeated runs of statements are found the same way, inside functions that otherwise differ.
 5. Matches are grouped, repeats are dropped, and the groups are ranked.
 
-Each language is one block of settings in [src/language.rs](src/language.rs).
+Each language is a block of settings in [src/language.rs](src/language.rs).
 
 ## Status
 

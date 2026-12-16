@@ -33,7 +33,7 @@ Functions with the same shape are collapsed into one class before any comparing.
 - Text output is read by agents and costs them tokens, so every line has to earn its place.
 - Results go to stdout, warnings and errors to stderr. Exit codes: 0 fine, 1 `--fail` matched, 2 could not run.
 - No new crate for what a few lines of std can do. No trait with one implementation.
-- Write the failing test first. Tests in `tests/cli.rs` drive the built binary against `tests/fixtures/php`.
+- Write the failing test first. Tests in `tests/cli.rs` drive the built binary against `tests/fixtures/php`, or small files they write themselves.
 - `.claude/skills/rust-review/SKILL.md` is the review checklist. It is plain Markdown, so use it whichever agent you are.
 
 ## Changing how things match
@@ -48,7 +48,7 @@ Tune on one set of codebases and check on another. `docs/plan.md` has the figure
 
 ## Adding a language
 
-Add an entry to the list in `language.rs`, then fixtures and tests. If you need to change another file, the connector is missing something: extend `Language` instead of special-casing. In languages such as Python and JavaScript, variables and method names share one node type, so node types alone will not be enough.
+Add an entry to the list in `language.rs`, then tests. If you need to change another file, the connector is missing something: extend `Language` instead of special-casing. In Python, as in TypeScript, variables and called functions share one node type: use `called` to tell them apart.
 
 ## Private notes
 
