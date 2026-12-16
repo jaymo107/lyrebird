@@ -1,5 +1,6 @@
 use crate::language::{self, Language};
 use crate::matching::{Group, Kind, Member, Tier};
+use crate::unit::Leaf;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -35,14 +36,16 @@ pub fn rank(groups: &mut [Group]) {
 }
 
 pub fn drop_repeated(groups: &mut Vec<Group>) {
-    let mut listed_in: HashMap<(String, usize), Vec<usize>> = HashMap::new();
+    let mut files: HashMap<String, usize> = HashMap::new();
+    let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     let mut kept = 0;
     groups.retain(|group| {
-        let lines: HashSet<(String, usize)> = group
-            .members
-            .iter()
-            .flat_map(|member| (member.start..=member.end).map(|line| (member.path.clone(), line)))
-            .collect();
+        let mut lines: HashSet<(usize, usize)> = HashSet::new();
+        for member in &group.members {
+            let next = files.len();
+            let file = *files.entry(member.path.clone()).or_insert(next);
+            lines.extend((member.start..=member.end).map(|line| (file, line)));
+        }
         let mut shared: HashMap<usize, usize> = HashMap::new();
         for earlier in lines
             .iter()
@@ -62,33 +65,44 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
     });
 }
 
-pub fn describe(group: &mut Group, root: &Path, languages: &[Language]) {
+pub type Leaves = HashMap<String, Vec<Leaf>>;
+
+pub fn describe(group: &mut Group, root: &Path, languages: &[Language], files: &mut Leaves) {
     group.differs = if group.similarity < 1.0 {
         "structure differs".to_string()
     } else {
-        differences(group, root, languages)
+        differences(group, root, languages, files)
     };
 }
 
-fn differences(group: &Group, root: &Path, languages: &[Language]) -> String {
-    let leaves: Vec<Vec<String>> = group
+fn differences(group: &Group, root: &Path, languages: &[Language], files: &mut Leaves) -> String {
+    for member in &group.members {
+        files.entry(member.path.clone()).or_insert_with(|| {
+            let source = std::fs::read(root.join(&member.path)).unwrap_or_default();
+            language::for_path(languages, Path::new(&member.path))
+                .map_or_else(Vec::new, |language| crate::unit::leaves(language, &source))
+        });
+    }
+    let leaves: Vec<Vec<&str>> = group
         .members
         .iter()
         .map(|member| {
-            let source = std::fs::read(root.join(&member.path)).unwrap_or_default();
-            language::for_path(languages, Path::new(&member.path))
-                .map_or_else(Vec::new, |language| {
-                    crate::unit::leaves(language, &source, member.bytes)
-                })
+            let all = &files[&member.path];
+            let first = all.partition_point(|leaf| leaf.bytes.1 <= member.bytes.0);
+            all[first..]
+                .iter()
+                .take_while(|leaf| leaf.bytes.0 < member.bytes.1)
+                .map(|leaf| leaf.text.as_str())
+                .collect()
         })
         .collect();
     let width = leaves.iter().map(Vec::len).min().unwrap_or(0);
     let mut shown: Vec<String> = Vec::new();
     for position in 0..width {
-        let mut values: Vec<&str> = leaves
-            .iter()
-            .map(|member| member[position].as_str())
-            .collect();
+        if shown.len() == DIFFERENCES_SHOWN {
+            break;
+        }
+        let mut values: Vec<&str> = leaves.iter().map(|member| member[position]).collect();
         values.dedup();
         values.sort_unstable();
         values.dedup();
@@ -106,14 +120,7 @@ fn differences(group: &Group, root: &Path, languages: &[Language]) -> String {
     }
     match shown.is_empty() {
         true => "identical".to_string(),
-        false => format!(
-            "differs: {}",
-            shown
-                .into_iter()
-                .take(DIFFERENCES_SHOWN)
-                .collect::<Vec<_>>()
-                .join("; ")
-        ),
+        false => format!("differs: {}", shown.join("; ")),
     }
 }
 
@@ -172,6 +179,7 @@ pub fn text(
     );
     let mut left: Vec<usize> = Vec::new();
     let mut saving_nothing = 0;
+    let mut files = Leaves::new();
     let mut listed = 0;
     for group in report.groups.iter_mut() {
         if budget.is_some() && !group.worth_listing() {
@@ -182,7 +190,7 @@ pub fn text(
             left.push(group.removable);
             continue;
         }
-        describe(group, root, languages);
+        describe(group, root, languages, &mut files);
         let mut entry = block(
             listed + 1,
             group,

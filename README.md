@@ -214,7 +214,7 @@ We copied up to 300 real Firefly III functions, edited each copy, and counted ho
 - Vue templates and styles. Only the `<script>` part is read.
 - Copies between languages. PHP is only compared with PHP. TypeScript, JavaScript and Vue scripts are compared with each other.
 
-By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.spec.*` and `*.min.*` scripts, and anything in `.gitignore`.
+By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.spec.*` and `*.min.*` scripts, JavaScript or TypeScript that looks minified (over 300 bytes a line on average), and anything in `.gitignore`. To leave out more, such as translation files, list them in a `.ignore` file, which works like `.gitignore`.
 
 ## How it works
 

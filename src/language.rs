@@ -20,10 +20,24 @@ pub struct Language {
     pub called: &'static [ChildOf],
     pub named_by: &'static [ChildOf],
     pub skipped_files: &'static [&'static str],
+    pub minified_line: Option<usize>,
     pub embedded_in: Option<(&'static str, &'static str)>,
 }
 
 impl Language {
+    pub fn skips(&self, path: &Path) -> bool {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if self.skipped_files.iter().any(|part| name.contains(part)) {
+            return true;
+        }
+        self.minified_line.is_some_and(|limit| {
+            std::fs::read(path).is_ok_and(|source| {
+                let lines = source.iter().filter(|byte| **byte == b'\n').count() + 1;
+                source.len() / lines > limit
+            })
+        })
+    }
+
     pub fn code<'a>(&self, source: &'a [u8]) -> Cow<'a, [u8]> {
         let Some((open, close)) = self.embedded_in else {
             return Cow::Borrowed(source);
@@ -35,12 +49,16 @@ impl Language {
                 .map(|offset| from + offset)
         };
         let tag_end = |from: usize| {
-            let mut quoted = false;
+            let mut quote = None;
             source[from..]
                 .iter()
                 .position(|byte| {
-                    quoted ^= *byte == b'"';
-                    *byte == b'>' && !quoted
+                    match quote {
+                        Some(open) if open == *byte => quote = None,
+                        None if matches!(byte, b'"' | b'\'') => quote = Some(*byte),
+                        _ => {}
+                    }
+                    *byte == b'>' && quote.is_none()
                 })
                 .map(|offset| from + offset)
         };
@@ -49,9 +67,27 @@ impl Language {
             .map(|byte| if *byte == b'\n' { b'\n' } else { b' ' })
             .collect();
         let mut from = 0;
-        while let Some(start) = find(open, from).and_then(tag_end) {
-            let end = find(close, start).unwrap_or(source.len());
-            code[start + 1..end].copy_from_slice(&source[start + 1..end]);
+        while let Some(tag) = find("<", from) {
+            from = tag + 1;
+            if source[tag..].starts_with(b"<!--") {
+                from = find("-->", tag).unwrap_or(source.len());
+                continue;
+            }
+            let name_ends = source
+                .get(tag + open.len())
+                .is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>');
+            if !source[tag..].starts_with(open.as_bytes()) || !name_ends {
+                continue;
+            }
+            let Some(start) = tag_end(tag) else {
+                break;
+            };
+            from = start + 1;
+            if source[start - 1] == b'/' {
+                continue;
+            }
+            let end = find(close, from).unwrap_or(source.len());
+            code[from..end].copy_from_slice(&source[from..end]);
             from = end;
         }
         Cow::Owned(code)
@@ -89,6 +125,7 @@ fn php() -> Language {
         called: &[],
         named_by: &[],
         skipped_files: &[],
+        minified_line: None,
         embedded_in: None,
     }
 }
@@ -145,6 +182,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
             ("assignment_expression", "left"),
         ],
         skipped_files: &[".test.", ".spec.", ".min."],
+        minified_line: Some(300),
         embedded_in: None,
     }
 }
@@ -152,6 +190,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
 fn vue() -> Language {
     Language {
         embedded_in: Some(("<script", "</script>")),
+        minified_line: None,
         ..typescript(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), &["vue"])
     }
 }

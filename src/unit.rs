@@ -270,7 +270,12 @@ fn walk(
     out.returns = returned || (out.returns && !own_returns);
 }
 
-pub fn leaves(language: &Language, source: &[u8], bytes: (usize, usize)) -> Vec<String> {
+pub struct Leaf {
+    pub bytes: (usize, usize),
+    pub text: String,
+}
+
+pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar)
@@ -278,15 +283,7 @@ pub fn leaves(language: &Language, source: &[u8], bytes: (usize, usize)) -> Vec<
     let mut found = Vec::new();
     let source = &language.code(source);
     if let Some(tree) = parser.parse(source, None) {
-        collect_leaves(
-            language,
-            tree.root_node(),
-            None,
-            source,
-            bytes,
-            None,
-            &mut found,
-        );
+        collect_leaves(language, tree.root_node(), None, source, None, &mut found);
     }
     found
 }
@@ -296,20 +293,20 @@ fn collect_leaves(
     node: Node,
     parent: Option<Node>,
     source: &[u8],
-    bytes: (usize, usize),
     skip: Option<Node>,
-    found: &mut Vec<String>,
+    found: &mut Vec<Leaf>,
 ) {
-    if node.end_byte() <= bytes.0
-        || node.start_byte() >= bytes.1
-        || language.ignored.contains(&node.kind())
+    if language.ignored.contains(&node.kind())
         || skip.is_some_and(|skipped| skipped.id() == node.id())
     {
         return;
     }
     let keyword = node.child_count() == 0 && text(node, source).starts_with(char::is_alphabetic);
     if keyword || leaf_label(language, node, parent, source).is_some() {
-        found.push(text(node, source).into_owned());
+        found.push(Leaf {
+            bytes: (node.start_byte(), node.end_byte()),
+            text: text(node, source).into_owned(),
+        });
         return;
     }
     let skip = if language.functions.contains(&node.kind()) {
@@ -319,7 +316,7 @@ fn collect_leaves(
     };
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        collect_leaves(language, child, Some(node), source, bytes, skip, found);
+        collect_leaves(language, child, Some(node), source, skip, found);
     }
 }
 

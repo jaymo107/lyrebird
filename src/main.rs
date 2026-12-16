@@ -105,9 +105,7 @@ fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            language::for_path(languages, path)
-                .is_some_and(|language| !language.skipped_files.iter().any(|s| name.contains(s)))
+            language::for_path(languages, path).is_some_and(|language| !language.skips(path))
         })
         .collect();
     paths.sort();
@@ -258,10 +256,11 @@ fn scan(
         groups,
     };
     if json {
+        let mut files = report::Leaves::new();
         report
             .groups
             .iter_mut()
-            .for_each(|group| report::describe(group, &root, &languages));
+            .for_each(|group| report::describe(group, &root, &languages, &mut files));
         output!(
             "{}\n",
             serde_json::to_string(&report).expect("report serializes")
