@@ -25,6 +25,7 @@ pub struct Statement {
     pub bytes: (usize, usize),
     pub tokens: usize,
     pub returns: Returns,
+    pub only_uses_component: bool,
     pub shape: u64,
     pub names: u64,
 }
@@ -39,6 +40,13 @@ pub struct Block {
 pub struct Parsed {
     pub functions: Vec<Function>,
     pub blocks: Vec<Block>,
+}
+
+impl Parsed {
+    pub fn extend(&mut self, other: Parsed) {
+        self.functions.extend(other.functions);
+        self.blocks.extend(other.blocks);
+    }
 }
 
 #[derive(Default)]
@@ -67,8 +75,7 @@ pub fn parse(language: &Language, source: &[u8], file: usize) -> Parsed {
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let mut parsed = Parsed::default();
-    let source = &language.code(source);
-    if let Some(tree) = parser.parse(source, None) {
+    if let Some(tree) = parser.parse((language.prepare)(source), None) {
         collect(
             language,
             tree.root_node(),
@@ -108,21 +115,59 @@ fn collect(
         name = node
             .child_by_field_name("name")
             .or_else(|| field(language.named_by, parent?))
-            .map_or(Cow::Borrowed("callback"), |name| text(name, source));
+            .map(|name| text(name, source))
+            .or_else(|| tag(language, node, source))
+            .unwrap_or(Cow::Borrowed("callback"));
         enclosing = &name;
         if let Some(function) = function(language, node, source, file, enclosing) {
             parsed.functions.push(function);
         }
     }
     if language.blocks.contains(&node.kind()) {
-        parsed
-            .blocks
-            .push(block(language, node, source, file, enclosing));
+        parsed.blocks.extend(
+            statements(language, node)
+                .split(|statement| is_slot(language, *statement, source))
+                .filter(|run| !run.is_empty())
+                .map(|run| block(language, run, source, file, enclosing)),
+        );
     }
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         collect(language, child, Some(node), source, file, enclosing, parsed);
     }
+}
+
+fn tag<'a>(language: &Language, node: Node, source: &'a [u8]) -> Option<Cow<'a, str>> {
+    let header = node
+        .child(0)
+        .filter(|child| language.headers.contains(&child.kind()))?;
+    let name = text(header.named_child(0)?, source);
+    Some(Cow::Owned(format!("<{name}>")))
+}
+
+/// A tag with nothing inside it for a component that already exists has nothing left to extract.
+fn only_uses_component(language: &Language, node: Node, source: &[u8]) -> bool {
+    let name = node
+        .child(0)
+        .filter(|header| language.headers.contains(&header.kind()))
+        .and_then(|header| header.named_child(0))
+        .map(|name| text(name, source));
+    let is_component = |name: &str| name.contains(|c: char| c == '-' || c.is_uppercase());
+    language.markup
+        && name.is_some_and(|name| is_component(&name))
+        && statements(language, node).is_empty()
+}
+
+/// A slot only works directly inside the component it fills, so it cannot be moved into another.
+fn is_slot(language: &Language, node: Node, source: &[u8]) -> bool {
+    let Some(header) = node.child(0).filter(|_| !language.slots.is_empty()) else {
+        return false;
+    };
+    let mut cursor = header.walk();
+    header.named_children(&mut cursor).any(|attribute| {
+        let name = text(attribute, source);
+        language.slots.iter().any(|slot| name.starts_with(slot))
+    })
 }
 
 fn function(
@@ -134,8 +179,13 @@ fn function(
 ) -> Option<Function> {
     let body = node
         .child_by_field_name("body")
+        .or(language.markup.then_some(node))
         .filter(|body| language.blocks.contains(&body.kind()))?;
-    if statements(language, body).is_empty() {
+    let children = statements(language, body).len();
+    let one_line = node.start_position().row == node.end_position().row;
+    let wraps_whole_file = children == 1 && node.parent().is_some_and(|p| p.parent().is_none());
+    let unmovable = one_line || wraps_whole_file || is_slot(language, node, source);
+    if children == 0 || (language.markup && unmovable) {
         return None;
     }
     let mut tokens = Tokens::default();
@@ -154,14 +204,20 @@ fn function(
         bytes: (node.start_byte(), node.end_byte()),
         shape: tokens.shape,
         names: tokens.names,
-        single_statement: statements(language, body).len() == 1,
+        single_statement: !language.markup && children == 1,
     })
 }
 
-fn block(language: &Language, node: Node, source: &[u8], file: usize, function: &str) -> Block {
-    let statements = statements(language, node)
-        .into_iter()
-        .map(|statement| {
+fn block(
+    language: &Language,
+    statements: &[Node],
+    source: &[u8],
+    file: usize,
+    function: &str,
+) -> Block {
+    let statements = statements
+        .iter()
+        .map(|&statement| {
             let mut tokens = Tokens::default();
             walk(language, statement, None, source, None, &mut tokens);
             Statement {
@@ -169,6 +225,7 @@ fn block(language: &Language, node: Node, source: &[u8], file: usize, function: 
                 bytes: (statement.start_byte(), statement.end_byte()),
                 tokens: tokens.shape.len(),
                 returns: returns(language, statement, tokens.returns),
+                only_uses_component: only_uses_component(language, statement, source),
                 shape: fold(0, tokens.shape),
                 names: fold(0, tokens.names),
             }
@@ -195,7 +252,9 @@ fn statements<'a>(language: &Language, block: Node<'a>) -> Vec<Node<'a>> {
     let mut cursor = block.walk();
     block
         .named_children(&mut cursor)
-        .filter(|child| !language.ignored.contains(&child.kind()))
+        .filter(|child| {
+            !language.ignored.contains(&child.kind()) && !language.headers.contains(&child.kind())
+        })
         .collect()
 }
 
@@ -205,6 +264,22 @@ fn lines(node: Node) -> (usize, usize) {
 
 fn text<'a>(node: Node, source: &'a [u8]) -> Cow<'a, str> {
     String::from_utf8_lossy(&source[node.byte_range()])
+}
+
+pub fn words(text: &str) -> impl Iterator<Item = &str> {
+    let in_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '-');
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        rest = rest.trim_start();
+        let first = rest.chars().next()?;
+        let length = match in_word(first) {
+            true => rest.find(|c| !in_word(c)).unwrap_or(rest.len()),
+            false => first.len_utf8(),
+        };
+        let (word, after) = rest.split_at(length);
+        rest = after;
+        Some(word)
+    })
 }
 
 fn is_operator(kind: &str) -> bool {
@@ -228,7 +303,8 @@ fn leaf_label(
     if language.literals.contains(&kind) {
         return Some(("lit", false));
     }
-    language.names.contains(&kind).then_some(("id", true))
+    let known = language.names.contains(&kind) || language.fixed.contains(&kind);
+    known.then_some(("id", true))
 }
 
 fn walk(
@@ -251,12 +327,23 @@ fn walk(
         return;
     }
     if let Some((label, keeps_text)) = leaf_label(language, node, parent, source) {
-        out.shape.push(hash(language, label));
-        out.names.push(if keeps_text {
-            hash(language, &text(node, source))
+        let blanked = hash(language, label);
+        let kept = if !keeps_text {
+            blanked
+        } else if language.markup {
+            fold(
+                language.id,
+                words(&text(node, source)).map(|word| hash(language, word)),
+            )
         } else {
-            hash(language, label)
+            hash(language, &text(node, source))
+        };
+        out.shape.push(if language.fixed.contains(&kind) {
+            kept
+        } else {
+            blanked
         });
+        out.names.push(kept);
         return;
     }
     out.shape.push(hash(language, kind));
@@ -271,7 +358,8 @@ fn walk(
 }
 
 pub struct Leaf {
-    pub bytes: (usize, usize),
+    pub start: usize,
+    pub fixed: bool,
     pub text: String,
 }
 
@@ -281,8 +369,7 @@ pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let mut found = Vec::new();
-    let source = &language.code(source);
-    if let Some(tree) = parser.parse(source, None) {
+    if let Some(tree) = parser.parse((language.prepare)(source), None) {
         collect_leaves(language, tree.root_node(), None, source, None, &mut found);
     }
     found
@@ -303,9 +390,18 @@ fn collect_leaves(
     }
     let keyword = node.child_count() == 0 && text(node, source).starts_with(char::is_alphabetic);
     if keyword || leaf_label(language, node, parent, source).is_some() {
+        let value = text(node, source);
+        let value = match language.markup {
+            true => {
+                let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+                value.trim_matches('"').to_string()
+            }
+            false => value.into_owned(),
+        };
         found.push(Leaf {
-            bytes: (node.start_byte(), node.end_byte()),
-            text: text(node, source).into_owned(),
+            start: node.start_byte(),
+            fixed: language.fixed.contains(&node.kind()),
+            text: value,
         });
         return;
     }
@@ -322,14 +418,23 @@ fn collect_leaves(
 
 pub type Signatures = BTreeMap<usize, Vec<u64>>;
 
-pub fn line_signatures(language: &Language, source: &[u8]) -> Signatures {
+pub fn signatures<'a>(languages: impl Iterator<Item = &'a Language>, source: &[u8]) -> Signatures {
+    let mut found = Signatures::new();
+    for language in languages {
+        for (line, tokens) in line_signatures(language, source) {
+            found.entry(line).or_default().extend(tokens);
+        }
+    }
+    found
+}
+
+fn line_signatures(language: &Language, source: &[u8]) -> Signatures {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let mut found = Signatures::new();
-    let source = &language.code(source);
-    if let Some(tree) = parser.parse(source, None) {
+    if let Some(tree) = parser.parse((language.prepare)(source), None) {
         collect_signatures(language, tree.root_node(), None, source, &mut found);
     }
     found
@@ -347,6 +452,19 @@ fn collect_signatures(
         return;
     }
     let line = node.start_position().row + 1;
+    let closes = language.headers.contains(&kind) && language.fixed.contains(&kind);
+    if closes {
+        return;
+    }
+    if language.markup && leaf_label(language, node, parent, source).is_some() {
+        for (offset, part) in text(node, source).split('\n').enumerate() {
+            let tokens: Vec<u64> = words(part).map(|word| hash(language, word)).collect();
+            if !tokens.is_empty() {
+                found.entry(line + offset).or_default().extend(tokens);
+            }
+        }
+        return;
+    }
     if let Some((label, keeps_text)) = leaf_label(language, node, parent, source) {
         let keeps_text = keeps_text || language.literals.contains(&kind);
         let token = if keeps_text {

@@ -94,13 +94,19 @@ struct Language {            // a connector is data, not behaviour
     named_by: &'static [ChildOf],         // (parent, field) that names a function held in a variable
     skipped_files: &'static [&'static str],
     minified_line: Option<usize>,         // skip files whose average line is longer: committed build output
-    embedded_in: Option<(&'static str, &'static str)>, // <script> in Vue; the rest is blanked so lines stay right
+    markup: bool,                         // priced as a component, not a function
+    headers: &'static [&'static str],     // tags: part of an element, not one of its children
+    fixed: &'static [&'static str],       // names the shape keeps: tags and attributes
+    slots: &'static [&'static str],       // attributes that tie an element to its parent
+    prepare: fn(&[u8]) -> Cow<[u8]>,      // blanks the other half of a Vue file so lines stay right
+    imports: fn(&str) -> Vec<Import>,     // what a merge could take along
+    reads: fn(&str, &[Import]) -> Reads,  // page state a piece of markup uses, which become props
 }
 ```
 
-    src/main.rs  language.rs  unit.rs  matching.rs  changed.rs  report.rs    tests/fixtures/php/
+    src/main.rs  language.rs  language/vue.rs  unit.rs  matching.rs  component.rs  changed.rs  report.rs    tests/fixtures/php/
 
-Crates: tree-sitter, tree-sitter-php, tree-sitter-typescript, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
+Crates: tree-sitter, tree-sitter-php, tree-sitter-typescript, tree-sitter-html, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
 
 **Connector boundary.** Everything language-specific lives in `language.rs`; matching, grouping and reports never know which language they are reading. Connectors that share an `id` are compared with each other, and no others.
 
@@ -123,6 +129,48 @@ Functions nested inside each other never match. Before that rule, a composable m
 
 JSX inside a Vue script (`lang="tsx"`) is not understood: those functions are missed, and only the passages around them are compared.
 
+**Vue templates.** Parsed with tree-sitter-html after hiding what it would misread: component names that HTML treats as void or closes early (`<Link>`, `<Option>`), and `<` and `&` inside text and `{{ }}`. Every replacement has the same length, so positions hold. Design choices that came from measurement:
+- Templates have their own matcher and rarity weights. Sharing them would change which functions match.
+- Tag and attribute names stay in the shape; values and text are the names. Closing tags count, otherwise blocks nested differently look identical.
+- An `<svg>` is one token. Icons otherwise match each other.
+- Cost of a merge: the new file, props (page state it reads, plus what differs between copies), an import and a tag per use. Common tags line up by chance, so only stretches of eight or more neighbours count as shared. The saving is multiplied by the similarity, and under five lines counts as none: of 25 such groups read by hand, none was worth merging.
+
+Planted copies of blocks with 12 or more tags and attributes, up to 300 per app. "Tuned" and "held back" give the range over the projects in that set (one private app and Koel; GitLab, Nextcloud, Pixelfed, VitePress, Jetstream and two private apps):
+
+| Edit | Target | Tuned (2) | Held back (7) |
+|---|---|---|---|
+| text and values changed | 95% | 96-99% | 96-100% |
+| class lists changed | 95% | 99% | 94-100% |
+| one attribute added | 90% | 95-98% | 88-99% |
+| one attribute removed | 90% | 93-95% | 86-98% |
+| one element added | 90% | 95-98% | 88-99% |
+| one element removed | 75% | 90-91% | 83-97% |
+| wrapped in an element | 85% | 94-98% | 86-98% |
+| two siblings swapped | 85% | 95-96% | 75-98% |
+| pasted into a bigger template | 80% | 98-99% | 97-100% |
+| several at once | 75% | 83-84% | 66-89% |
+
+The lows are Jetstream, which has only 36 blocks. Without the size limit, recall is 55-91%.
+
+Precision, 64 listed groups read by hand in eight projects: 19 worth merging, 43 real copies not worth it, 2 coincidences. The target was 60% worth merging, so this misses it; the coincidence target (15%) is met. Above 30 lines, 12 of 23 were worth merging. The formula above was chosen using these labels, so expect a little worse on new projects.
+
+Estimates against 24 real merges: about 1,900 lines estimated, 2,450 deleted, 9 within 30%. Most miss low, because a merge often takes more script with it than the part that matched.
+
+`check --changed` on real history: "repeated edits" are template lines changed the same way later in a file that already had the old line. Ordinary commits are the last 200 that touched a template (48 in the third app).
+
+| Project | Repeated edits named, scripts only | With templates | Ordinary commits with output, scripts only | With templates |
+|---|---|---|---|---|
+| Private Vue app A | 0 of 39 | 15 of 39 | 11% | 42% |
+| Private Vue app B | 1 of 30 | 16 of 30 | 4% | 41% |
+| Private Vue app C | none | none | 6% | 27% |
+| Koel | 0 of 5 | 0 of 5 | 7% | 17% |
+
+Half the output is five lines or fewer. One it would have caught: a missing null check on a page image, fixed in one post preview and 47 days later in its copy.
+
+Tried and left out: **flagging the copy that lacks something the others have** (an attribute, a condition). Ten flags over seven projects, one worth a look, against a target of six in ten. The differences were nearly all deliberate, and it missed the one known case.
+
+Scan time with templates is 1.0 to 3 times scripts alone, and 2.5 seconds at most (GitLab's frontend, 375 MB). The target was twice; Pixelfed (0.9s) and two others miss it, because their templates are larger than their scripts.
+
 Known TypeScript noise: runs of unrelated constants (`const A = 1; const B = 2;`) share a shape and can rank mid-list. One visible group in each app.
 
 Frameworks: rarity weighting already plays down each repo's own boilerplate. Add framework tuning only where measurements show noise it does not handle.
@@ -135,6 +183,7 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 2. Agent-in-the-loop test: does an agent adding a feature reuse more code when it has `check`?
 3. Python connector. Check: no changes outside `language.rs` and tests.
 4. A proper planter for TypeScript, so its recall can be compared with PHP's.
+5. A repeatable benchmark over pinned public projects: planted copies, hand labels and real merges, compared between two builds, so a change to matching shows at once whether it helped.
 
 Later, all without AI:
 - **Roll-ups.** Classes or folders that share several groups, shown as one line (`Actions/Orders <-> Actions/Refunds: 6 groups`), so related findings read as one refactor. Built from the groups, not a separate folder-level match, which would miss duplicates across folders.

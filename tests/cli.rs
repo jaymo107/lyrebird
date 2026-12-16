@@ -1487,6 +1487,659 @@ defineExpose({ open, total, submit: form.submit });";
     assert_eq!(out.matches("a.vue").count(), 1, "{out}");
 }
 
+const PAGER: &str = "<div v-if=\"rows.last_page > 1\" class=\"pager\" style=\"color: grey\">
+  <button type=\"button\" class=\"link\" :disabled=\"!rows.previous\" @click=\"goTo(rows.previous)\">
+    <ChevronLeft class=\"small\" />
+    Previous
+  </button>
+  <span title=\"Where you are\">Page {{ rows.current_page }} of {{ rows.last_page }}</span>
+  <button type=\"button\" class=\"link\" :disabled=\"!rows.next\" @click=\"goTo(rows.next)\">
+    Next
+    <ChevronRight class=\"small\" />
+  </button>
+</div>
+";
+
+const TITLES: &str = "<my-title :level=\"1\" size=\"big\" :wide=\"true\">Posts</my-title>
+<sub-title :rank=\"2\" shade=\"soft\" :tall=\"true\">All of them</sub-title>
+<search-box placeholder=\"Find\" :delay=\"3\" rounded autofocus />
+";
+
+fn template(markup: &str) -> String {
+    format!(
+        "<script setup lang=\"ts\">\ndefineProps<{{ rows: Page }}>();\n</script>\n\n<template>\n{markup}</template>\n"
+    )
+}
+
+fn pages(name: &str, markup: &[(&str, String)]) -> std::path::PathBuf {
+    let dir = temp_dir(name);
+    for (file, markup) in markup {
+        write(&dir, file, &template(markup));
+    }
+    dir
+}
+
+#[test]
+fn copied_markup_matches_after_edits() {
+    for (edit, from, to) in [
+        ("value", "rows", "posts"),
+        ("text", "Previous\n", "Go back\n"),
+        ("class", "class=\"link\"", "class=\"link big\""),
+        ("attribute", " style=\"color: grey\"", ""),
+        (
+            "element",
+            "  <span title",
+            "  <hr class=\"line\" />\n  <span title",
+        ),
+    ] {
+        let dir = pages(
+            "markup-edits",
+            &[
+                ("a.vue", PAGER.to_string()),
+                ("b.vue", format!("{TITLES}{}", PAGER.replace(from, to))),
+            ],
+        );
+        let report = scan_dir(&dir, &["--level", "similar"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        let end = 19 + usize::from(edit == "element");
+        assert_eq!(
+            spans(&report),
+            [[
+                "a.vue:6-16 <div>".to_string(),
+                format!("b.vue:9-{end} <div>")
+            ]],
+            "{edit}"
+        );
+        assert_eq!(report["groups"][0]["kind"], "elements", "{edit}");
+    }
+}
+
+#[test]
+fn markup_that_is_not_plain_html_is_read_to_its_end() {
+    for (name, inside) in [
+        ("void name", "<Link to=\"/a\"><b>In</b></Link>\n"),
+        (
+            "auto-closed name",
+            "<Option><Option><i>In</i></Option></Option>\n",
+        ),
+        ("block in a paragraph", "<p><div><b>In</b></div></p>\n"),
+        (
+            "svg name html calls void",
+            "<image><title>In</title></image>\n",
+        ),
+        (
+            "comparison",
+            "<b>{{ a < b && c > d ? '</div>' : `<i>` }}</b>\n",
+        ),
+        ("ampersand", "<b>Terms & conditions &copy; a&b</b>\n"),
+        ("stray angle", "<b>1 < 2</b>\n"),
+        ("braces in an attribute", "<b title=\"{{ name\">In</b>\n"),
+        (
+            "angle in an attribute",
+            "<b :a=\"x > 1 && y < '</b>'\">In</b>\n",
+        ),
+        ("commented out", "<!-- <div> {{ it's -->\n"),
+        (
+            "nested template",
+            "<template #cell=\"{ row }\"><b>{{ row }}</b></template>\n",
+        ),
+    ] {
+        let block = PAGER.replace("  <span", &format!("  {inside}  <span"));
+        let dir = pages(
+            "not-html",
+            &[
+                ("a.vue", block.clone()),
+                ("b.vue", format!("<h1>B</h1>\n{block}")),
+            ],
+        );
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            spans(&report),
+            [["a.vue:6-17 <div>", "b.vue:7-18 <div>"]],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_element_ends_at_its_own_closing_tag() {
+    let hold = |tag: &str, markup: &str| {
+        markup
+            .replace("<div", &format!("<{tag}"))
+            .replace("</div", &format!("</{tag}"))
+    };
+    for (tag, inside) in [
+        ("Link", ""),
+        ("p", "  <section>In</section>\n"),
+        ("q-card", "  {{ open ? '</q-card>' : '' }}\n"),
+        ("q-card", "  {{ a <b }}\n  1 <2\n"),
+    ] {
+        let block = hold(tag, PAGER).replace("  <span", &format!("{inside}  <span"));
+        let dir = pages(
+            "own-closing-tag",
+            &[
+                ("a.vue", block.clone()),
+                ("b.vue", format!("<h1>B</h1>\n{block}")),
+            ],
+        );
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        let end = 16 + inside.lines().count();
+        assert_eq!(
+            spans(&report),
+            [[
+                format!("a.vue:6-{end} <{tag}>"),
+                format!("b.vue:7-{} <{tag}>", end + 1)
+            ]],
+            "{inside}"
+        );
+    }
+}
+
+#[test]
+fn punctuation_in_text_is_only_text() {
+    for text in ["Terms & conditions", "1 < 2", "a <- b", "{{ a && b < c }}"] {
+        let dir = pages(
+            "punctuation",
+            &[
+                ("a.vue", PAGER.replace("Next", "More")),
+                (
+                    "b.vue",
+                    format!("<h1>B</h1>\n{}", PAGER.replace("Next", text)),
+                ),
+            ],
+        );
+        let report = scan_dir(&dir, &["--level", "exact"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            spans(&report),
+            [["a.vue:6-16 <div>", "b.vue:7-17 <div>"]],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_void_tag_does_not_hold_what_follows_it() {
+    let dir = pages(
+        "void-tag",
+        &[
+            ("a.vue", format!("<h1>A</h1>\n<hr>\n{PAGER}")),
+            ("b.vue", format!("<hr>\n{PAGER}<b :b=\"1\">B</b>\n")),
+        ],
+    );
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report["groups"][0]["kind"], "siblings", "{report}");
+}
+
+#[test]
+fn different_icons_are_not_copies() {
+    let icon = |name: &str| {
+        let paths: String = (0..8)
+            .map(|n| format!("    <path d=\"M{n} {name}\" stroke-width=\"{n}\" />\n"))
+            .collect();
+        format!(
+            "<div><svg viewBox=\"0 0 24 24\" class=\"{name}\">\n  <g>\n{paths}  </g>\n</svg></div>\n"
+        )
+    };
+    let dir = pages("icons", &[("a.vue", icon("star")), ("b.vue", icon("moon"))]);
+    let report = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(spans(&report), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn templates_do_not_change_how_scripts_match() {
+    let evidence = |markup: &str| {
+        let dir = temp_dir("weights");
+        write(&dir, "a.ts", USE_QUEUE);
+        write(&dir, "b.ts", USE_QUEUE);
+        write(&dir, "c.vue", &format!("<template>\n{markup}</template>\n"));
+        let dir_report = scan_dir(&dir, &["--level", "related"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        let group = dir_report["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["kind"] == "functions")
+            .unwrap()
+            .clone();
+        (group["evidence"].clone(), dir_report["functions"].clone())
+    };
+    let rows: String = (0..30)
+        .map(|n| format!("<ul id=\"list{n}\">\n  <li>{n}</li>\n</ul>\n"))
+        .collect();
+    assert_eq!(evidence(""), evidence(&rows));
+}
+
+#[test]
+fn an_element_never_matches_one_inside_it() {
+    let wrapped = format!("<section>\n<div>\n{PAGER}</div>\n</section>\n");
+    let dir = pages("wrapped", &[("a.vue", wrapped)]);
+    let report = scan_dir(&dir, &["--level", "related", "--all"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(spans(&report), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn check_lists_copied_markup_once_at_its_outermost_element() {
+    let wrapped = format!("<section>\n<p>\n{PAGER}{PAGER}{PAGER}</p>\n</section>\n");
+    let dir = pages(
+        "markup-check",
+        &[("a.vue", wrapped.clone()), ("b.vue", wrapped)],
+    );
+    let file = dir.join("a.vue");
+    let out = text(&run(&[
+        "check",
+        file.to_str().unwrap(),
+        "--root",
+        dir.to_str().unwrap(),
+    ]));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        out,
+        "a.vue:6-42 <section>\n  exact 1.00 b.vue:6-42 <section>\na.vue:8-18 <div>\n  exact 1.00 a.vue:19-29 <div>\n  exact 1.00 a.vue:30-40 <div>\n"
+    );
+}
+
+#[test]
+fn a_template_fix_names_the_copy_that_still_has_the_old_line() {
+    let block = PAGER.replace(
+        " class=\"link\" :disabled",
+        "\n    :class=\"[\n      'link',\n      { active: rows.open },\n    ]\"\n    :disabled",
+    );
+    for (from, to, expected) in [
+        (
+            "@click=\"goTo(rows.next)\"",
+            "@click.prevent=\"goTo(rows.next)\"",
+            "still has 23: :disabled=\"!rows.next\" @click=\"goTo(rows.next)\">",
+        ),
+        (
+            "{ active: rows.open },",
+            "{ active: rows.ready },",
+            "still has 11: { active: rows.open },",
+        ),
+    ] {
+        let copy = format!("<h1>B</h1>\n{block}");
+        let dir = project(
+            "markup-changed",
+            &[("A.vue", template(&block)), ("B.vue", template(&copy))],
+        );
+        edit(&dir, "A.vue", from, to);
+        let output = changed(&dir, &["--changed", "--fail"]);
+        assert_eq!(output.status.code(), Some(1));
+        std::fs::remove_dir_all(dir).unwrap();
+        let out = text(&output);
+        assert!(out.contains(expected), "{out}");
+        assert_eq!(out.matches("B.vue").count(), 1, "{out}");
+    }
+}
+
+#[test]
+fn markup_nested_differently_is_not_called_identical() {
+    let moved = PAGER
+        .replace("  </button>\n  <span", "  <span")
+        .replace("</span>\n", "</span>\n  </button>\n");
+    let dir = pages(
+        "nested-differently",
+        &[
+            ("a.vue", format!("{PAGER}{TITLES}")),
+            ("b.vue", format!("{TITLES}{moved}")),
+        ],
+    );
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let whole = spans(&report)
+        .concat()
+        .contains(&"a.vue:6-16 <div>".to_string());
+    assert!(!whole, "{report}");
+}
+
+#[test]
+fn slots_are_not_offered_as_components_but_their_contents_are() {
+    let slots: String = ["#left", "#right", "v-slot:top", "#[name]"]
+        .iter()
+        .map(|slot| {
+            format!(
+                "<template {slot}=\"row\">\n<Cell :row=\"row\" size=\"big\" wide />\n</template>\n"
+            )
+        })
+        .collect();
+    let names = |slots: &str| {
+        let dir = pages(
+            "slots",
+            &["a", "b", "c", "d"].map(|page| {
+                let name = format!("{page}.vue");
+                let rest = format!(
+                    "<Grid :{page}=\"1\">\n<template #body>\n{PAGER}</template>\n{slots}</Grid>\n"
+                );
+                (&*name.leak(), format!("<{page} />\n{rest}"))
+            }),
+        );
+        let report = scan_dir(&dir, &["--level", "exact"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        report["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| format!("{} {}", group["kind"], group["members"][0]["name"]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&slots), [r#""elements" "<div>""#]);
+}
+
+#[test]
+fn using_a_component_again_is_not_a_copy_but_repeating_a_plain_element_is() {
+    let found = |tag: &str| {
+        let attributes: String = (0..9).map(|n| format!("  data-{n}=\"{n}\"\n")).collect();
+        let used = format!("<{tag}\n{attributes}/>\n");
+        let dir = pages(
+            "single-use",
+            &["a.vue", "b.vue", "c.vue"]
+                .map(|page| (page, format!("<{}>\n{used}</{}>\n", &page[..1], &page[..1]))),
+        );
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        report["groups"].as_array().unwrap().len()
+    };
+    assert_eq!(["DetailsFields", "details-fields"].map(found), [0, 0]);
+    assert_eq!(found("input"), 1);
+}
+
+const GO_TO: &str = "function goTo(url: string | null) {
+  if (!url) {
+    return;
+  }
+  loading.value = true;
+  track('page', { url, from: window.location.href });
+  router.get(url, {}, { preserveScroll: true, preserveState: true });
+}
+";
+
+fn paged(name: &str) -> String {
+    let arguments = vec!["1"; name.len()].join(", ");
+    let script = format!("load({arguments});\n{GO_TO}");
+    template(&PAGER.replace("rows", name)).replace("</script>", &format!("{script}</script>"))
+}
+
+#[test]
+fn a_component_copied_in_template_and_script_is_one_finding() {
+    let dir = temp_dir("components");
+    for name in ["posts", "topics", "players", "messages"] {
+        write(&dir, &format!("{name}.vue"), &paged(name));
+    }
+    let report = scan_dir(&dir, &[]);
+    let out = text(&run_in(&["scan"], &dir));
+    write(&dir, "script-only.ts", GO_TO);
+    let apart = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let groups = report["groups"].as_array().unwrap();
+    let kinds = |groups: &[Value]| -> Vec<String> {
+        let kind = |group: &Value| group["kind"].as_str().unwrap().to_string();
+        groups.iter().map(kind).collect()
+    };
+    assert_eq!(kinds(groups), ["components"], "{report}");
+    assert_eq!(groups[0]["members"].as_array().unwrap().len(), 8);
+    assert!(out.contains("[1] components x4, 19 lines each"), "{out}");
+    assert!(
+        out.contains("  messages.vue:4-11 goTo, 15-25 <div>\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("template differs: messages|players|posts|topics, script identical"),
+        "{out}"
+    );
+    let mut separate = kinds(apart["groups"].as_array().unwrap());
+    separate.sort();
+    assert_eq!(separate, ["elements", "functions"], "{apart}");
+}
+
+#[test]
+fn a_part_inside_another_part_is_counted_once() {
+    let dir = temp_dir("nested-parts");
+    let wrapped = |name: &str, between: &str| {
+        let inner = PAGER.replace("rows", "page").repeat(2);
+        paged(name).replace(
+            &PAGER.replace("rows", name),
+            &format!("<section class=\"{name}\">\n{between}{inner}{TITLES}</section>\n"),
+        )
+    };
+    let own = |name: &str| -> String {
+        (0..45)
+            .map(|n| format!("<my-{} :row=\"{name}{}\" />\n", n % 9, n % 15))
+            .collect()
+    };
+    for name in ["post", "topic"] {
+        write(&dir, &format!("{name}.vue"), &wrapped(name, &own(name)));
+    }
+    let report = scan_dir(&dir, &["--all"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let group = &report["groups"][0];
+    assert_eq!(group["kind"], "components", "{report}");
+    assert_eq!(group["lines"], 8 + 11, "{report}");
+}
+
+/// Written to disk as bytes that are not valid UTF-8.
+const NOT_TEXT: &str =
+    "// \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+
+#[test]
+fn markup_savings_charge_for_a_component_its_props_and_every_use() {
+    let rows = |read: &str| -> String {
+        (0..20)
+            .map(|n| format!("  <li class=\"row\" title=\"Row {n}\"><b {read}>{n}</b></li>\n"))
+            .collect()
+    };
+    let list = |name: &str, read: &str| {
+        format!(
+            "<ul class=\"list\" title=\"{name}\">\n{}</ul>\n",
+            rows(read)
+        )
+    };
+    let script =
+        |line: &str, page: &str| format!("<script setup>\n{line}\nload{page}();\n</script>\n");
+    let lines = 22 + 22;
+    for (name, pages, removable) in [
+        // <template>, </template>, and an import and a tag in each of three files.
+        (
+            "no state",
+            ["", "", ""].map(|_| (list("L", "hidden"), "")),
+            lines - 2 - 3 - 3,
+        ),
+        // A script, defineProps and one prop on top.
+        (
+            "one name used ten times",
+            ["posts", "topics", "players"]
+                .map(|page| (list("L", &format!(":key=\"{page}.id\"")), "")),
+            lines - 8 - 3 - 3,
+        ),
+        (
+            "the same state read ten times",
+            ["", "", ""].map(|_| (list("L", ":key=\"page.id\" @click=\"page.go('x')\""), "")),
+            lines - 8 - 3 - 3,
+        ),
+        (
+            "three props need a tag over several lines",
+            ["A", "B", "C"]
+                .map(|page| (list(page, ":key=\"page.id\" @click=\"go(id => id)\""), "")),
+            lines - 10 - 3 - 3 * 5,
+        ),
+        (
+            "names every template can use",
+            ["", "", ""].map(|_| {
+                let read = ":href=\"encodeURIComponent('x')\" @click=\"isNaN(Symbol(1))\"";
+                (list("L", read), "")
+            }),
+            lines - 2 - 3 - 3,
+        ),
+        (
+            "bytes that are not text before the markup",
+            ["", "", ""].map(|_| {
+                let last = "title=\"Row 19\"";
+                let read = format!("{last} :key=\"page.id\"");
+                (list("L", "hidden").replace(last, &read), NOT_TEXT)
+            }),
+            lines - 8 - 3 - 3,
+        ),
+        (
+            "an import that moves out with the markup",
+            ["", "", ""].map(|_| (list("L", ":key=\"fa\""), "import { fa } from 'icons';")),
+            lines - 2 - 3 - 3 + 2,
+        ),
+    ] {
+        let dir = temp_dir("markup-cost");
+        for (page, (markup, line)) in ["A", "B", "C"].iter().zip(&pages) {
+            let script = script(line, page);
+            let source = format!("{script}<template>\n<{page}>\n{markup}</{page}>\n</template>\n");
+            let invalid = source
+                .bytes()
+                .map(|byte| if byte == 0 { 0xff } else { byte });
+            std::fs::write(
+                dir.join(format!("{page}.vue")),
+                invalid.collect::<Vec<u8>>(),
+            )
+            .unwrap();
+        }
+        let report = scan_dir(&dir, &["--level", "exact"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            report["groups"][0]["removable"], removable,
+            "{name}: {report}"
+        );
+    }
+}
+
+fn wrapped_copies(markup: &[String]) -> Value {
+    let dir = temp_dir("wrapped-copies");
+    for (n, markup) in markup.iter().enumerate() {
+        let loads = vec!["1"; n + 1].join(", ");
+        let source = format!(
+            "<template>\n<page-{n} :p{n}=\"1\">\n{markup}</page-{n}>\n</template>\n<script setup>\nload({loads});\n</script>\n"
+        );
+        write(&dir, &format!("{n}.vue"), &source);
+    }
+    let report = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    report
+}
+
+#[test]
+fn a_short_block_copied_often_saves_lines_and_a_few_lines_count_as_none() {
+    let button = "<my-trigger>\n  <my-button\n    size=\"small\"\n    tone=\"muted\"\n  >\n    Actions\n  </my-button>\n</my-trigger>\n";
+    let on_one_line = button
+        .replace("\n    size", " size")
+        .replace("\n    tone", " tone")
+        .replace("\n  >", ">");
+    for (button, copies, lines) in [
+        (on_one_line, 3, 0),
+        (button.to_string(), 12, 11 * 8 - 2 - 12 - 12),
+    ] {
+        let report = wrapped_copies(&vec![button; copies]);
+        assert_eq!(report["groups"][0]["removable"], lines, "{report}");
+    }
+}
+
+#[test]
+fn loose_markup_matches_count_for_less() {
+    let cell = |n: usize| format!("  <td class=\"cell\" title=\"Cell\"><b>{n}</b></td>\n");
+    let row = |extra: &str| {
+        let cells: Vec<String> = (0..24).map(cell).collect();
+        format!(
+            "<tr>\n{}{extra}{}</tr>\n",
+            cells[..12].concat(),
+            cells[12..].concat()
+        )
+    };
+    let extra: String = (0..6)
+        .map(|n| format!("  <my-{n} :a{n}=\"1\" :b{n}=\"2\" :c{n}=\"3\" />\n"))
+        .collect();
+    let report = wrapped_copies(&[row(""), row(&extra)]);
+    let group = &report["groups"][0];
+    let similarity = group["similarity"].as_f64().unwrap();
+    let (shared, cost) = (27.0, 2.0 + 2.0 + 2.0);
+    assert!(similarity < 0.9, "{report}");
+    assert_eq!(
+        group["removable"],
+        ((shared - cost) * similarity).round(),
+        "{report}"
+    );
+}
+
+#[test]
+fn common_tags_that_line_up_by_chance_save_nothing() {
+    let shared: String = (0..24)
+        .map(|n| format!("  <td class=\"cell\" title=\"Cell\"><b>{n}</b></td>\n"))
+        .collect();
+    let row = |page: &str| {
+        let own: String = (0..10)
+            .map(|n| format!("  <td class=\"cell\" :{page}{n}=\"1\" :{page}x{n}=\"2\" />\n"))
+            .collect();
+        format!("<tr>\n{shared}{own}</tr>\n")
+    };
+    let report = wrapped_copies(&[row("a"), row("b")]);
+    let group = &report["groups"][0];
+    let (wrapper, head, next, close) = (3.0, 1.0 + 24.0 * 6.0, 2.0, 1.0);
+    let share = (head + next) / (wrapper + head + 10.0 * 4.0 + close);
+    let saving = (38.0_f64 * share).round() - 6.0;
+    let similarity = group["similarity"].as_f64().unwrap();
+    assert_eq!(
+        group["removable"],
+        (saving * similarity).round(),
+        "{report}"
+    );
+}
+
+#[test]
+fn equal_groups_stay_in_the_order_their_files_were_read() {
+    let dir = temp_dir("ties");
+    let function = |name: &str, operator: &str| {
+        let line = |n: usize| {
+            let sum = vec![format!("$b->{name}{n}"); n + 2].join(operator);
+            format!("    $a = {sum};\n")
+        };
+        let body: String = (0..8).map(line).collect();
+        format!("function {name}($b) {{\n{body}}}\n")
+    };
+    let [first, second, third] = [("first", "+"), ("second", "-"), ("third", "*")]
+        .map(|(name, operator)| function(name, operator));
+    write(&dir, "a.php", &format!("<?php\n{first}{second}{third}"));
+    write(&dir, "b.php", &format!("<?php\n{first}{third}"));
+    write(&dir, "c.php", &format!("<?php\n{second}"));
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let groups = report["groups"].as_array().unwrap().iter();
+    let names: Vec<&Value> = groups.map(|group| &group["members"][0]["name"]).collect();
+    assert_eq!(names, ["first", "second", "third"], "{report}");
+}
+
+#[test]
+fn a_component_is_called_identical_only_when_all_of_it_is() {
+    let dir = temp_dir("partly-identical");
+    let last: String = (0..12)
+        .map(|n| format!("  <dd class=\"item\" title=\"T{n}\">{{{{ page.item{n} }}}}</dd>\n"))
+        .collect();
+    for name in ["posts", "topics", "players"] {
+        let alike = PAGER.replace("rows", "page").repeat(2);
+        let renamed = format!("<dl>\n{}</dl>\n", last.replace("page", name));
+        let source = paged(name).replace(
+            &PAGER.replace("rows", name),
+            &format!("{alike}<{name} />\n{renamed}"),
+        );
+        write(&dir, &format!("{name}.vue"), &source);
+    }
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let group = &report["groups"][0];
+    assert_eq!(group["kind"], "components", "{report}");
+    let differs = group["differs"].as_str().unwrap();
+    assert!(
+        differs.starts_with("template differs: players|posts|topics"),
+        "{report}"
+    );
+}
 #[test]
 fn only_real_script_tags_start_vue_code() {
     let plain = vue(USE_QUEUE);

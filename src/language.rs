@@ -1,4 +1,7 @@
+mod vue;
+
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub type ChildOf = (&'static str, &'static str);
@@ -21,7 +24,13 @@ pub struct Language {
     pub named_by: &'static [ChildOf],
     pub skipped_files: &'static [&'static str],
     pub minified_line: Option<usize>,
-    pub embedded_in: Option<(&'static str, &'static str)>,
+    pub headers: &'static [&'static str],
+    pub fixed: &'static [&'static str],
+    pub slots: &'static [&'static str],
+    pub markup: bool,
+    pub prepare: fn(&[u8]) -> Cow<[u8]>,
+    pub imports: fn(&str) -> Vec<Import>,
+    pub reads: fn(&str, &[Import]) -> Reads,
 }
 
 impl Language {
@@ -37,61 +46,17 @@ impl Language {
             })
         })
     }
+}
 
-    pub fn code<'a>(&self, source: &'a [u8]) -> Cow<'a, [u8]> {
-        let Some((open, close)) = self.embedded_in else {
-            return Cow::Borrowed(source);
-        };
-        let find = |text: &str, from: usize| {
-            source[from..]
-                .windows(text.len())
-                .position(|window| window == text.as_bytes())
-                .map(|offset| from + offset)
-        };
-        let tag_end = |from: usize| {
-            let mut quote = None;
-            source[from..]
-                .iter()
-                .position(|byte| {
-                    match quote {
-                        Some(open) if open == *byte => quote = None,
-                        None if matches!(byte, b'"' | b'\'') => quote = Some(*byte),
-                        _ => {}
-                    }
-                    *byte == b'>' && quote.is_none()
-                })
-                .map(|offset| from + offset)
-        };
-        let mut code: Vec<u8> = source
-            .iter()
-            .map(|byte| if *byte == b'\n' { b'\n' } else { b' ' })
-            .collect();
-        let mut from = 0;
-        while let Some(tag) = find("<", from) {
-            from = tag + 1;
-            if source[tag..].starts_with(b"<!--") {
-                from = find("-->", tag).unwrap_or(source.len());
-                continue;
-            }
-            let name_ends = source
-                .get(tag + open.len())
-                .is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>');
-            if !source[tag..].starts_with(open.as_bytes()) || !name_ends {
-                continue;
-            }
-            let Some(start) = tag_end(tag) else {
-                break;
-            };
-            from = start + 1;
-            if source[start - 1] == b'/' {
-                continue;
-            }
-            let end = find(close, from).unwrap_or(source.len());
-            code[from..end].copy_from_slice(&source[from..end]);
-            from = end;
-        }
-        Cow::Owned(code)
-    }
+/// The names one import brings in, and how often the rest of the file uses each.
+pub type Import = Vec<(String, usize)>;
+
+/// What a piece of markup takes from the file around it.
+#[derive(Default)]
+pub struct Reads {
+    pub state: BTreeSet<String>,
+    pub locals: BTreeSet<String>,
+    pub own_imports: usize,
 }
 
 fn php() -> Language {
@@ -126,7 +91,13 @@ fn php() -> Language {
         named_by: &[],
         skipped_files: &[],
         minified_line: None,
-        embedded_in: None,
+        headers: &[],
+        fixed: &[],
+        slots: &[],
+        markup: false,
+        prepare: |source| Cow::Borrowed(source),
+        imports: |_| Vec::new(),
+        reads: |_, _| Reads::default(),
     }
 }
 
@@ -183,15 +154,13 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
         ],
         skipped_files: &[".test.", ".spec.", ".min."],
         minified_line: Some(300),
-        embedded_in: None,
-    }
-}
-
-fn vue() -> Language {
-    Language {
-        embedded_in: Some(("<script", "</script>")),
-        minified_line: None,
-        ..typescript(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), &["vue"])
+        headers: &[],
+        fixed: &[],
+        slots: &[],
+        markup: false,
+        prepare: |source| Cow::Borrowed(source),
+        imports: |_| Vec::new(),
+        reads: |_, _| Reads::default(),
     }
 }
 
@@ -206,13 +175,20 @@ pub fn all() -> Vec<Language> {
             tree_sitter_typescript::LANGUAGE_TSX.into(),
             &["tsx", "jsx", "js", "mjs", "cjs"],
         ),
-        vue(),
+        vue::scripts(),
+        vue::templates(),
     ]
 }
 
-pub fn for_path<'a>(languages: &'a [Language], path: &Path) -> Option<&'a Language> {
-    let extension = path.extension()?;
-    languages
-        .iter()
-        .find(|language| language.extensions.iter().any(|known| extension == *known))
+pub fn for_path<'a>(
+    languages: &'a [Language],
+    path: &Path,
+) -> impl Iterator<Item = &'a Language> + Clone {
+    let extension = path.extension().unwrap_or_default().to_owned();
+    languages.iter().filter(move |language| {
+        language
+            .extensions
+            .iter()
+            .any(|known| extension.as_os_str() == *known)
+    })
 }

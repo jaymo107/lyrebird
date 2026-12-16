@@ -1,0 +1,317 @@
+use crate::language::{self, Import, Language};
+use crate::matching::{Group, Kind, Match, Member, Tier};
+use crate::unit::{self, Leaf};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+// <template>, </template>, a blank line, <script> and </script>.
+const FILE_LINES: usize = 5;
+// defineProps<{ and }>();
+const PROPS_LINES: usize = 2;
+const IMPORT_LINES: usize = 1;
+const PROPS_ON_ONE_LINE: usize = 2;
+// Of 25 listed groups below this, read by hand in eight projects, none was worth merging.
+const LEAST_SAVING: usize = 5;
+const SHORTEST_STRETCH: usize = 8;
+const ALIGNED_AT_MOST: usize = 4_000_000;
+
+struct File {
+    source: Vec<u8>,
+    imports: Vec<Import>,
+    leaves: Vec<Leaf>,
+}
+
+/// A tag or attribute name with the value or text that follows it.
+type Part<'a> = (&'a str, &'a str);
+
+/// The files groups were found in, read again to describe and price them.
+pub struct Files<'a> {
+    root: &'a Path,
+    languages: &'a [Language],
+    files: [HashMap<String, File>; 2],
+}
+
+impl<'a> Files<'a> {
+    pub fn new(root: &'a Path, languages: &'a [Language]) -> Self {
+        Files {
+            root,
+            languages,
+            files: Default::default(),
+        }
+    }
+
+    fn language(&self, path: &str, markup: bool) -> &'a Language {
+        language::for_path(self.languages, Path::new(path))
+            .find(|language| language.markup == markup)
+            .expect("a group comes from one of the languages of its files")
+    }
+
+    fn load(&mut self, members: &[Member], markup: bool) {
+        for member in members {
+            if self.files[usize::from(markup)].contains_key(&member.path) {
+                continue;
+            }
+            let source = std::fs::read(self.root.join(&member.path)).unwrap_or_default();
+            let language = self.language(&member.path, markup);
+            let file = File {
+                leaves: unit::leaves(language, &source),
+                imports: (language.imports)(&String::from_utf8_lossy(&source)),
+                source,
+            };
+            self.files[usize::from(markup)].insert(member.path.clone(), file);
+        }
+    }
+
+    fn leaves(&self, member: &Member, markup: bool) -> &[Leaf] {
+        let leaves = &self.files[usize::from(markup)][&member.path].leaves;
+        let from = leaves.partition_point(|leaf| leaf.start < member.bytes.0);
+        let to = leaves.partition_point(|leaf| leaf.start < member.bytes.1);
+        &leaves[from..to]
+    }
+
+    fn parts(&self, member: &Member) -> Vec<Part<'_>> {
+        let mut parts: Vec<Part> = Vec::new();
+        for leaf in self.leaves(member, true) {
+            match parts.last_mut() {
+                Some(last) if !leaf.fixed && last.1.is_empty() => last.1 = &leaf.text,
+                _ if leaf.fixed => parts.push((&leaf.text, "")),
+                _ => parts.push(("", &leaf.text)),
+            }
+        }
+        parts
+    }
+
+    /// The sets of words that differ between copies. A name that differs in ten places is one set,
+    /// because a component takes it as one prop.
+    pub fn differing(&mut self, group: &Group) -> Vec<Vec<String>> {
+        let members = &group.members;
+        self.load(members, group.kind.is_markup());
+        if group.kind.is_markup() {
+            let copies: Vec<Vec<Part>> = members.iter().map(|member| self.parts(member)).collect();
+            return differing(&copies[0], &copies, &pairs_in_order(&copies));
+        }
+        let copies: Vec<&[Leaf]> = members
+            .iter()
+            .map(|member| self.leaves(member, false))
+            .collect();
+        let width = copies.iter().map(|copy| copy.len()).min().unwrap_or(0);
+        (0..width)
+            .filter(|&at| {
+                copies
+                    .iter()
+                    .any(|copy| copy[at].text != copies[0][at].text)
+            })
+            .map(|at| copies.iter().map(|copy| copy[at].text.clone()).collect())
+            .collect()
+    }
+
+    pub fn worth_merging(&mut self, member: &Member, matches: &[(Member, Match)]) -> bool {
+        let lines = |member: &Member| member.end - member.start + 1;
+        let mut group = Group {
+            kind: Kind::Elements,
+            tier: Tier::Similar,
+            evidence: 0.0,
+            similarity: matches.iter().map(|m| m.1.score).fold(1.0, f64::min),
+            lines: lines(member),
+            removable: 0,
+            differs: String::new(),
+            members: std::iter::once(member)
+                .chain(matches.iter().map(|m| &m.0))
+                .cloned()
+                .collect(),
+            parts: Vec::new(),
+        };
+        self.price(&mut group);
+        group.removable > 0
+    }
+
+    /// Takes what a merge leaves behind off the lines in a group: the new component, its props, and
+    /// an import and a tag wherever it is used.
+    pub fn price(&mut self, group: &mut Group) {
+        let members = &group.members;
+        self.load(members, true);
+        let lines = |member: &Member| member.end - member.start + 1;
+        let longest = (0..members.len())
+            .max_by_key(|&at| (lines(&members[at]), std::cmp::Reverse(at)))
+            .expect("a group has members");
+        let copies: Vec<Vec<Part>> = members.iter().map(|member| self.parts(member)).collect();
+        let base = &copies[longest];
+        let aligned: Vec<Vec<(usize, usize)>> =
+            copies.iter().map(|copy| align(base, copy)).collect();
+        let repeated: f64 = (0..members.len())
+            .filter(|&at| at != longest)
+            .map(|at| {
+                let shared = in_stretches(&aligned[at], copies[at].len()) as f64
+                    / copies[at].len().max(1) as f64;
+                lines(&members[at]) as f64 * shared
+            })
+            .sum();
+        let member = &members[longest];
+        let file = &self.files[1][&member.path];
+        let markup = file.source.get(member.bytes.0..member.bytes.1);
+        let markup = String::from_utf8_lossy(markup.unwrap_or_default());
+        let reads = (self.language(&member.path, true).reads)(&markup, &file.imports);
+        let passed = differing(base, &copies, &aligned)
+            .iter()
+            .filter(|set| {
+                !reads.state.contains(&set[longest]) && !reads.locals.contains(&set[longest])
+            })
+            .count();
+        let props = reads.state.len() + passed;
+        let files = group.files().len();
+        let component = match props {
+            0 => FILE_LINES - 3,
+            _ => FILE_LINES + PROPS_LINES + props,
+        };
+        let tag = match props <= PROPS_ON_ONE_LINE {
+            true => 1,
+            false => props + 2,
+        };
+        let cost = component + files * IMPORT_LINES + copies.len() * tag;
+        let moved = reads.own_imports * (files - 1);
+        let net = (repeated.round() as usize + moved).saturating_sub(cost);
+        let saving = (net as f64 * group.similarity).round() as usize;
+        group.removable = if saving < LEAST_SAVING { 0 } else { saving };
+    }
+}
+
+/// Groups in the template and the script of the same files are one component, not several findings.
+pub fn combine(groups: Vec<Group>) -> Vec<Group> {
+    let files = |group: &Group| -> Vec<String> {
+        let saves = group.tier != Tier::Related && group.removable > 0;
+        let files = group.files().into_iter().filter(|_| saves);
+        files.map(str::to_string).collect()
+    };
+    let mut halves: HashMap<Vec<String>, [bool; 2]> = HashMap::new();
+    for group in &groups {
+        halves.entry(files(group)).or_default()[usize::from(group.kind.is_markup())] = true;
+    }
+    let (together, mut combined): (Vec<Group>, Vec<Group>) = groups
+        .into_iter()
+        .partition(|group| files(group).len() > 1 && halves[&files(group)] == [true, true]);
+    let mut by_files: BTreeMap<Vec<String>, Vec<Group>> = BTreeMap::new();
+    for group in together {
+        by_files.entry(files(&group)).or_default().push(group);
+    }
+    combined.extend(by_files.into_values().map(component));
+    combined
+}
+
+fn component(ranked: Vec<Group>) -> Group {
+    let mut parts: Vec<Group> = Vec::new();
+    for group in ranked {
+        let mut others = parts.iter().flat_map(|part| &part.members);
+        let repeats = |other: &Member| {
+            let mut members = group.members.iter();
+            members.any(|member| member.contains(other) || other.contains(member))
+        };
+        if !others.any(repeats) {
+            parts.push(group);
+        }
+    }
+    let mut members: Vec<Member> = parts.iter().flat_map(|part| part.members.clone()).collect();
+    members.sort_by(|a, b| (&a.path, a.start).cmp(&(&b.path, b.start)));
+    let exact = parts.iter().all(|part| part.tier == Tier::Exact);
+    Group {
+        kind: Kind::Components,
+        tier: if exact { Tier::Exact } else { Tier::Similar },
+        evidence: parts
+            .iter()
+            .map(|part| part.evidence)
+            .fold(f64::MAX, f64::min),
+        similarity: parts.iter().map(|part| part.similarity).fold(1.0, f64::min),
+        lines: parts.iter().map(|part| part.lines).sum(),
+        removable: parts.iter().map(|part| part.removable).sum(),
+        differs: String::new(),
+        members,
+        parts,
+    }
+}
+
+/// Common tags line up by chance, so only stretches of neighbours count as shared.
+fn in_stretches(pairs: &[(usize, usize)], parts: usize) -> usize {
+    pairs
+        .chunk_by(|a, b| a.0 + 1 == b.0 && a.1 + 1 == b.1)
+        .map(<[_]>::len)
+        .filter(|length| *length >= SHORTEST_STRETCH.min(parts))
+        .sum()
+}
+
+fn pairs_in_order(copies: &[Vec<Part>]) -> Vec<Vec<(usize, usize)>> {
+    copies.iter().map(|copy| align(&copies[0], copy)).collect()
+}
+
+/// The longest run of tag and attribute names two copies share in order, as pairs of positions.
+fn align(base: &[Part], copy: &[Part]) -> Vec<(usize, usize)> {
+    let same = |at: usize, other: usize| base[at].0 == copy[other].0;
+    let shortest = base.len().min(copy.len());
+    let start = (0..shortest).take_while(|&at| same(at, at)).count();
+    let end = (0..shortest - start)
+        .take_while(|&back| same(base.len() - 1 - back, copy.len() - 1 - back))
+        .count();
+    let (rows, columns) = (base.len() - start - end, copy.len() - start - end);
+    let mut pairs: Vec<(usize, usize)> = (0..start).map(|at| (at, at)).collect();
+    if rows * columns <= ALIGNED_AT_MOST {
+        let width = columns + 1;
+        let mut longest = vec![0u32; (rows + 1) * width];
+        for row in (0..rows).rev() {
+            for column in (0..columns).rev() {
+                longest[row * width + column] = if same(start + row, start + column) {
+                    longest[(row + 1) * width + column + 1] + 1
+                } else {
+                    longest[(row + 1) * width + column].max(longest[row * width + column + 1])
+                };
+            }
+        }
+        let (mut row, mut column) = (0, 0);
+        while row < rows && column < columns {
+            if same(start + row, start + column) {
+                pairs.push((start + row, start + column));
+                (row, column) = (row + 1, column + 1);
+            } else if longest[(row + 1) * width + column] >= longest[row * width + column + 1] {
+                row += 1;
+            } else {
+                column += 1;
+            }
+        }
+    }
+    pairs.extend(
+        (0..end)
+            .rev()
+            .map(|back| (base.len() - 1 - back, copy.len() - 1 - back)),
+    );
+    pairs
+}
+
+fn differing(
+    base: &[Part],
+    copies: &[Vec<Part>],
+    aligned: &[Vec<(usize, usize)>],
+) -> Vec<Vec<String>> {
+    let mut values: Vec<Vec<&str>> = base.iter().map(|part| vec![part.1; copies.len()]).collect();
+    for (at, pairs) in aligned.iter().enumerate() {
+        for &(mine, theirs) in pairs {
+            values[mine][at] = copies[at][theirs].1;
+        }
+    }
+    let mut found: Vec<Vec<String>> = Vec::new();
+    for values in values {
+        if values.iter().all(|value| *value == values[0]) {
+            continue;
+        }
+        let words: Vec<Vec<&str>> = values.iter().map(|v| unit::words(v).collect()).collect();
+        if words.iter().any(|other| other.len() != words[0].len()) {
+            found.push(values.iter().map(|v| v.to_string()).collect());
+            continue;
+        }
+        for place in 0..words[0].len() {
+            let set: Vec<String> = words.iter().map(|copy| copy[place].to_string()).collect();
+            if set.iter().any(|word| *word != set[0]) {
+                found.push(set);
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    found.retain(|set| seen.insert(set.clone()));
+    found
+}

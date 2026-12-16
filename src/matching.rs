@@ -1,6 +1,6 @@
 use crate::unit::{Block, Function, Returns, Statement, fold};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const RUN_LENGTHS: [usize; 2] = [8, 5];
 const MIN_EVIDENCE_RUNS: f64 = 20.0;
@@ -24,6 +24,25 @@ const FUNCTION_REMAINS_LINES: usize = 3;
 pub enum Kind {
     Functions,
     Statements,
+    Elements,
+    Siblings,
+    Components,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Functions => "functions",
+            Kind::Statements => "statements",
+            Kind::Elements => "elements",
+            Kind::Siblings => "siblings",
+            Kind::Components => "components",
+        }
+    }
+
+    pub fn is_markup(self) -> bool {
+        matches!(self, Kind::Elements | Kind::Siblings)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, PartialOrd, clap::ValueEnum)]
@@ -62,6 +81,12 @@ pub struct Member {
     pub bytes: (usize, usize),
 }
 
+impl Member {
+    pub fn contains(&self, other: &Member) -> bool {
+        self.path == other.path && self.start <= other.start && other.end <= self.end
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Group {
     pub kind: Kind,
@@ -73,11 +98,18 @@ pub struct Group {
     #[serde(default)]
     pub differs: String,
     pub members: Vec<Member>,
+    /// The template and script groups a component was put together from.
+    #[serde(skip)]
+    pub parts: Vec<Group>,
 }
 
 impl Group {
     pub fn worth_listing(&self) -> bool {
         self.tier == Tier::Related || self.removable > 0
+    }
+
+    pub fn files(&self) -> BTreeSet<&str> {
+        self.members.iter().map(|m| m.path.as_str()).collect()
     }
 }
 
@@ -115,6 +147,7 @@ struct Profile {
 }
 
 pub struct Matcher<'a> {
+    pub kind: Kind,
     functions: &'a [Function],
     files: &'a [String],
     classes: Vec<Vec<usize>>,
@@ -154,7 +187,7 @@ fn nested_classes(functions: &[Function], class_of: &[usize]) -> HashSet<(usize,
 }
 
 impl<'a> Matcher<'a> {
-    pub fn new(functions: &'a [Function], files: &'a [String]) -> Self {
+    pub fn new(kind: Kind, functions: &'a [Function], files: &'a [String]) -> Self {
         let mut classes: Vec<Vec<usize>> = Vec::new();
         let mut class_of = Vec::new();
         let mut by_key = HashMap::new();
@@ -219,6 +252,7 @@ impl<'a> Matcher<'a> {
             }
         }
         Matcher {
+            kind,
             nested: nested_classes(functions, &class_of),
             functions,
             files,
@@ -260,6 +294,11 @@ impl<'a> Matcher<'a> {
             return None;
         }
         let (pa, pb) = (&self.profiles[a], &self.profiles[b]);
+        let markup = self.kind.is_markup();
+        let at_best = |v: usize| pa.totals[v].min(pb.totals[v]) / pa.totals[v].max(pb.totals[v]);
+        if markup && at_best(0).max(at_best(1)) < RELATED {
+            return None;
+        }
         let names_only = pa.single_statement || pb.single_statement;
         let view = usize::from(names_only);
         let shared = [
@@ -279,7 +318,8 @@ impl<'a> Matcher<'a> {
         } else {
             jaccard(0).max(jaccard(1))
         };
-        let contained = if names_only {
+        // Every element is compared, so a copy inside a bigger element is matched directly.
+        let contained = if names_only || markup {
             0.0
         } else {
             shared[0] / pa.totals[0].min(pb.totals[0])
@@ -547,19 +587,12 @@ impl<'a> Matcher<'a> {
             .collect();
         let similarity = pairs.iter().fold(1.0, |low: f64, edge| low.min(edge.0));
         let evidence = pairs.iter().fold(f64::MAX, |low, edge| low.min(edge.1));
-        let remains = if similarity < 1.0 {
+        let remains = if similarity < 1.0 && !self.kind.is_markup() {
             members.len() * FUNCTION_REMAINS_LINES
         } else {
             0
         };
-        group(
-            Kind::Functions,
-            tier,
-            similarity,
-            evidence,
-            remains,
-            members,
-        )
+        group(self.kind, tier, similarity, evidence, remains, members)
     }
 }
 
@@ -587,6 +620,7 @@ fn group(
         removable: shared.saturating_sub(remains),
         differs: String::new(),
         members,
+        parts: Vec::new(),
     }
 }
 
@@ -599,7 +633,7 @@ struct Run {
     by_names: bool,
 }
 
-pub fn statement_groups(blocks: &[Block], files: &[String]) -> Vec<Group> {
+pub fn statement_groups(kind: Kind, blocks: &[Block], files: &[String]) -> Vec<Group> {
     let mut runs = Vec::new();
     for (block_index, block) in blocks.iter().enumerate() {
         for first in 0..block.statements.len() {
@@ -612,7 +646,7 @@ pub fn statement_groups(blocks: &[Block], files: &[String]) -> Vec<Group> {
                 shape = fold(shape, [statement.shape]);
                 names = fold(names, [statement.names]);
                 tokens += statement.tokens;
-                if tokens < SAME_NAMES_TOKENS {
+                if tokens < SAME_NAMES_TOKENS || (offset == 0 && statement.only_uses_component) {
                     continue;
                 }
                 let by_names = offset == 0 || tokens < SAME_SHAPE_TOKENS;
@@ -630,7 +664,7 @@ pub fn statement_groups(blocks: &[Block], files: &[String]) -> Vec<Group> {
     }
     runs.sort_unstable_by_key(|run| run.key);
     runs.chunk_by(|a, b| a.key == b.key)
-        .filter_map(|same| run_group(same, blocks, files))
+        .filter_map(|same| run_group(kind, same, blocks, files))
         .collect()
 }
 
@@ -639,7 +673,7 @@ fn exits_early(run: &[Statement]) -> bool {
         && run.iter().all(|s| s.returns != Returns::Always)
 }
 
-fn run_group(same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> {
+fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> {
     let tokens = same[0].tokens;
     let needed = if same[0].by_names && tokens < SAME_SHAPE_TOKENS {
         SAME_NAMES_COPIES
@@ -678,12 +712,9 @@ fn run_group(same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> 
     } else {
         CALL_LINES
     };
-    Some(group(
-        Kind::Statements,
-        Tier::Exact,
-        1.0,
-        f64::MAX,
-        NEW_FUNCTION_LINES + members.len() * call,
-        members,
-    ))
+    let remains = match kind.is_markup() {
+        true => 0,
+        false => NEW_FUNCTION_LINES + members.len() * call,
+    };
+    Some(group(kind, Tier::Exact, 1.0, f64::MAX, remains, members))
 }

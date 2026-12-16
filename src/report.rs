@@ -1,10 +1,8 @@
-use crate::language::{self, Language};
+use crate::component::Files;
 use crate::matching::{Group, Kind, Member, Tier};
-use crate::unit::Leaf;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
-use std::path::Path;
 
 pub const MEMBER_CAP: usize = 8;
 const NOTE_RESERVE: usize = 240;
@@ -65,45 +63,36 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
     });
 }
 
-pub type Leaves = HashMap<String, Vec<Leaf>>;
-
-pub fn describe(group: &mut Group, root: &Path, languages: &[Language], files: &mut Leaves) {
+pub fn describe(group: &mut Group, sources: &mut Files) {
+    if group.kind == Kind::Components {
+        for part in &mut group.parts {
+            describe(part, sources);
+        }
+        let half = |name, is_markup| {
+            let mut parts = group
+                .parts
+                .iter()
+                .filter(|p| p.kind.is_markup() == is_markup);
+            let largest = parts.clone().next().map_or("", |part| &part.differs);
+            let changed = parts.find(|part| part.differs != "identical");
+            format!("{name} {}", changed.map_or(largest, |part| &part.differs))
+        };
+        group.differs = format!("{}, {}", half("template", true), half("script", false));
+        return;
+    }
     group.differs = if group.similarity < 1.0 {
         "structure differs".to_string()
     } else {
-        differences(group, root, languages, files)
+        listed(sources.differing(group))
     };
 }
 
-fn differences(group: &Group, root: &Path, languages: &[Language], files: &mut Leaves) -> String {
-    for member in &group.members {
-        files.entry(member.path.clone()).or_insert_with(|| {
-            let source = std::fs::read(root.join(&member.path)).unwrap_or_default();
-            language::for_path(languages, Path::new(&member.path))
-                .map_or_else(Vec::new, |language| crate::unit::leaves(language, &source))
-        });
-    }
-    let leaves: Vec<Vec<&str>> = group
-        .members
-        .iter()
-        .map(|member| {
-            let all = &files[&member.path];
-            let first = all.partition_point(|leaf| leaf.bytes.1 <= member.bytes.0);
-            all[first..]
-                .iter()
-                .take_while(|leaf| leaf.bytes.0 < member.bytes.1)
-                .map(|leaf| leaf.text.as_str())
-                .collect()
-        })
-        .collect();
-    let width = leaves.iter().map(Vec::len).min().unwrap_or(0);
+fn listed(sets: Vec<Vec<String>>) -> String {
     let mut shown: Vec<String> = Vec::new();
-    for position in 0..width {
+    for mut values in sets {
         if shown.len() == DIFFERENCES_SHOWN {
             break;
         }
-        let mut values: Vec<&str> = leaves.iter().map(|member| member[position]).collect();
-        values.dedup();
         values.sort_unstable();
         values.dedup();
         if values.len() > 1 {
@@ -124,13 +113,6 @@ fn differences(group: &Group, root: &Path, languages: &[Language], files: &mut L
     }
 }
 
-fn kind_label(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Functions => "functions",
-        Kind::Statements => "statements",
-    }
-}
-
 fn block(number: usize, group: &Group, cap: usize) -> String {
     let weaker = if group.tier == Tier::Related {
         "related "
@@ -139,15 +121,42 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
     };
     let mut out = format!(
         "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}\n",
-        kind_label(group.kind),
-        group.members.len(),
+        group.kind.name(),
+        match group.kind {
+            Kind::Components => group.files().len(),
+            _ => group.members.len(),
+        },
         group.lines,
         group.removable,
         group.similarity,
         group.differs,
     );
-    member_lines(&mut out, &group.members.iter().collect::<Vec<_>>(), cap);
+    match group.kind {
+        Kind::Components => component_lines(&mut out, &group.members, cap),
+        _ => member_lines(&mut out, &group.members.iter().collect::<Vec<_>>(), cap),
+    }
     out
+}
+
+fn component_lines(out: &mut String, members: &[Member], cap: usize) {
+    let files: Vec<&[Member]> = members.chunk_by(|a, b| a.path == b.path).collect();
+    for file in files.iter().take(cap) {
+        let spans: Vec<String> = file
+            .iter()
+            .map(|m| {
+                let name = if m.name.is_empty() {
+                    "<script>"
+                } else {
+                    &m.name
+                };
+                format!("{}-{} {name}", m.start, m.end)
+            })
+            .collect();
+        writeln!(out, "  {}:{}", file[0].path, spans.join(", ")).expect("writing to a String");
+    }
+    if files.len() > cap {
+        writeln!(out, "  +{} more", files.len() - cap).expect("writing to a String");
+    }
 }
 
 pub fn member_lines(out: &mut String, members: &[&Member], cap: usize) {
@@ -165,8 +174,7 @@ pub fn member_lines(out: &mut String, members: &[&Member], cap: usize) {
 
 pub fn text(
     report: &mut Report,
-    root: &Path,
-    languages: &[Language],
+    sources: &mut Files,
     budget: Option<usize>,
     more: Option<(Tier, usize)>,
 ) -> String {
@@ -179,7 +187,6 @@ pub fn text(
     );
     let mut left: Vec<usize> = Vec::new();
     let mut saving_nothing = 0;
-    let mut files = Leaves::new();
     let mut listed = 0;
     for group in report.groups.iter_mut() {
         if budget.is_some() && !group.worth_listing() {
@@ -190,7 +197,7 @@ pub fn text(
             left.push(group.removable);
             continue;
         }
-        describe(group, root, languages, &mut files);
+        describe(group, sources);
         let mut entry = block(
             listed + 1,
             group,

@@ -1,18 +1,21 @@
 mod changed;
+mod component;
 mod language;
 mod matching;
 mod report;
 mod unit;
 
 use clap::Parser;
+use component::Files;
 use ignore::WalkBuilder;
 use language::Language;
-use matching::{Group, Matcher, Member, Tier, statement_groups};
+use matching::{Group, Kind, Match, Matcher, Member, Tier, statement_groups};
 use report::Report;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use unit::Parsed;
 
 macro_rules! output {
     ($($arg:tt)*) => {
@@ -82,8 +85,8 @@ enum Command {
 
 struct Corpus {
     files: Vec<String>,
-    functions: Vec<unit::Function>,
-    blocks: Vec<unit::Block>,
+    code: Parsed,
+    markup: Parsed,
 }
 
 fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
@@ -105,7 +108,9 @@ fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| {
-            language::for_path(languages, path).is_some_and(|language| !language.skips(path))
+            language::for_path(languages, path)
+                .next()
+                .is_some_and(|language| !language.skips(path))
         })
         .collect();
     paths.sort();
@@ -144,7 +149,7 @@ fn load(
         .len()
         .div_ceil(std::thread::available_parallelism().map_or(1, usize::from))
         .max(1);
-    let parsed: Vec<unit::Parsed> = std::thread::scope(|scope| {
+    let parsed: Vec<[Parsed; 2]> = std::thread::scope(|scope| {
         let handles: Vec<_> = paths
             .chunks(chunk)
             .enumerate()
@@ -155,12 +160,18 @@ fn load(
                         part.iter()
                             .enumerate()
                             .map(|(offset, path)| {
-                                let language = language::for_path(languages, path)
-                                    .expect("paths are chosen by extension");
                                 let source = replacements
                                     .get(path)
                                     .map_or_else(|| read(path), Clone::clone);
-                                unit::parse(language, &source, number * chunk + offset)
+                                let mut halves = <[Parsed; 2]>::default();
+                                for language in language::for_path(languages, path) {
+                                    halves[usize::from(language.markup)].extend(unit::parse(
+                                        language,
+                                        &source,
+                                        number * chunk + offset,
+                                    ));
+                                }
+                                halves
                             })
                             .collect::<Vec<_>>()
                     })
@@ -174,23 +185,59 @@ fn load(
     });
     let mut corpus = Corpus {
         files,
-        functions: Vec::new(),
-        blocks: Vec::new(),
+        code: Parsed::default(),
+        markup: Parsed::default(),
     };
-    for file in parsed {
-        corpus.functions.extend(file.functions);
-        corpus.blocks.extend(file.blocks);
+    for [code, markup] in parsed {
+        corpus.code.extend(code);
+        corpus.markup.extend(markup);
     }
     corpus
 }
 
-fn all_groups(corpus: &Corpus, matcher: &Matcher, level: Tier) -> Vec<Group> {
-    let (related, mut groups): (Vec<Group>, Vec<Group>) = matcher
-        .function_groups(level)
+fn matchers(corpus: &Corpus) -> [Matcher<'_>; 2] {
+    [
+        (Kind::Functions, &corpus.code),
+        (Kind::Elements, &corpus.markup),
+    ]
+    .map(|(kind, half)| Matcher::new(kind, &half.functions, &corpus.files))
+}
+
+fn passages(corpus: &Corpus) -> Vec<Group> {
+    [
+        (Kind::Statements, &corpus.code),
+        (Kind::Siblings, &corpus.markup),
+    ]
+    .into_iter()
+    .flat_map(|(kind, half)| statement_groups(kind, &half.blocks, &corpus.files))
+    .collect()
+}
+
+fn ranked_groups(mut groups: Vec<Group>, sources: &mut Files) -> Vec<Group> {
+    groups
+        .iter_mut()
+        .filter(|group| group.kind.is_markup())
+        .for_each(|group| sources.price(group));
+    report::rank(&mut groups);
+    groups
+}
+
+fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> {
+    let found: Vec<Vec<Group>> = std::thread::scope(|scope| {
+        let halves: Vec<_> = matchers
+            .iter()
+            .map(|matcher| scope.spawn(move || matcher.function_groups(level)))
+            .collect();
+        halves
+            .into_iter()
+            .map(|half| half.join().expect("matching does not panic"))
+            .collect()
+    });
+    let (related, mut groups): (Vec<Group>, Vec<Group>) = found
         .into_iter()
+        .flatten()
         .partition(|g| g.tier == Tier::Related);
-    let statements = statement_groups(&corpus.blocks, &corpus.files);
-    groups.extend(statements);
+    groups.extend(passages(corpus));
     groups.extend(related);
     groups
 }
@@ -227,11 +274,13 @@ fn scan(
     {
         return Err(format!("--only {only} matches no scanned file"));
     }
-    let matcher = Matcher::new(&corpus.functions, &corpus.files);
-    let build = |level| {
-        let mut groups = all_groups(&corpus, &matcher, level);
-        report::rank(&mut groups);
+    let matchers = matchers(&corpus);
+    let mut sources = Files::new(&root, &languages);
+    let mut build = |level| {
+        let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
         report::drop_repeated(&mut groups);
+        let mut groups = component::combine(groups);
+        report::rank(&mut groups);
         if let Some(only) = &only {
             groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
         }
@@ -252,24 +301,20 @@ fn scan(
         root: root.to_string_lossy().into_owned(),
         level,
         files: corpus.files.len(),
-        functions: corpus.functions.len(),
+        functions: corpus.code.functions.len(),
         groups,
     };
     if json {
-        let mut files = report::Leaves::new();
         report
             .groups
             .iter_mut()
-            .for_each(|group| report::describe(group, &root, &languages, &mut files));
+            .for_each(|group| report::describe(group, &mut sources));
         output!(
             "{}\n",
             serde_json::to_string(&report).expect("report serializes")
         );
     } else {
-        output!(
-            "{}",
-            report::text(&mut report, &root, &languages, budget, more)
-        );
+        output!("{}", report::text(&mut report, &mut sources, budget, more));
     }
     Ok(())
 }
@@ -282,6 +327,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
         .map(|file| {
             let path = canonical(file)?;
             language::for_path(&languages, &path)
+                .next()
                 .ok_or_else(|| format!("{}: no language for this file type", file.display()))?;
             Ok(path)
         })
@@ -296,60 +342,78 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
                 .into_owned()
         })
         .collect();
-    let matcher = Matcher::new(&corpus.functions, &corpus.files);
+    let matchers = matchers(&corpus);
+    let mut sources = Files::new(&root, &languages);
     let mut found = false;
     let mut printed: Vec<Member> = Vec::new();
-    for (index, function) in corpus.functions.iter().enumerate() {
-        if !query_names.contains(&corpus.files[function.file]) {
-            continue;
-        }
-        let ranked = matcher.best_matches(index, level);
-        if ranked.is_empty() {
-            continue;
-        }
-        found = true;
-        let member = matcher.member(index);
-        output!(
-            "{}:{}-{} {}\n",
-            member.path,
-            member.start,
-            member.end,
-            member.name
-        );
-        printed.push(member);
-        for (other, found) in ranked.into_iter().take(MATCHES_SHOWN) {
-            let other = matcher.member(other);
+    for (half, matcher) in [&corpus.code, &corpus.markup].into_iter().zip(&matchers) {
+        let mut listed: Vec<Vec<Member>> = Vec::new();
+        for (index, function) in half.functions.iter().enumerate() {
+            if !query_names.contains(&corpus.files[function.file]) {
+                continue;
+            }
+            let member = matcher.member(index);
+            let mut ranked: Vec<(Member, Match)> = matcher
+                .best_matches(index, level)
+                .into_iter()
+                .map(|(other, found)| (matcher.member(other), found))
+                .collect();
+            if matcher.kind.is_markup() {
+                ranked.retain(|(other, _)| {
+                    let home = |copies: &Vec<Member>, wanted: &Member| {
+                        copies.iter().position(|copy| copy.contains(wanted))
+                    };
+                    !listed.iter().any(|copies| {
+                        let (mine, theirs) = (home(copies, &member), home(copies, other));
+                        mine.is_some() && theirs.is_some() && mine != theirs
+                    })
+                });
+                if !sources.worth_merging(&member, &ranked) {
+                    continue;
+                }
+                let others = ranked.iter().map(|m| m.0.clone());
+                listed.push(std::iter::once(member.clone()).chain(others).collect());
+            }
+            if ranked.is_empty() {
+                continue;
+            }
+            found = true;
             output!(
-                "  {} {:.2} {}:{}-{} {}\n",
-                found.label(),
-                found.score,
-                other.path,
-                other.start,
-                other.end,
-                other.name
+                "{}:{}-{} {}\n",
+                member.path,
+                member.start,
+                member.end,
+                member.name
             );
+            printed.push(member);
+            for (other, found) in ranked.into_iter().take(MATCHES_SHOWN) {
+                output!(
+                    "  {} {:.2} {}:{}-{} {}\n",
+                    found.label(),
+                    found.score,
+                    other.path,
+                    other.start,
+                    other.end,
+                    other.name
+                );
+            }
         }
     }
     let ours = |member: &Member| query_names.contains(&member.path);
-    let mut groups = statement_groups(&corpus.blocks, &corpus.files);
-    report::rank(&mut groups);
+    let mut groups = ranked_groups(passages(&corpus), &mut sources);
+    groups.retain(|group| !group.kind.is_markup() || group.worth_listing());
     found |= groups.iter().any(|group| group.members.iter().any(ours));
     report::drop_repeated(&mut groups);
     for group in &groups {
         let (mine, others): (Vec<&Member>, Vec<&Member>) =
             group.members.iter().partition(|member| ours(member));
-        let covered = |member: &Member| {
-            printed.iter().any(|function| {
-                function.path == member.path
-                    && function.start <= member.start
-                    && member.end <= function.end
-            })
-        };
+        let covered = |member: &Member| printed.iter().any(|function| function.contains(member));
         if mine.iter().all(|member| covered(member)) {
             continue;
         }
         let mut out = format!(
-            "statements x{}, {} lines each\n",
+            "{} x{}, {} lines each\n",
+            group.kind.name(),
             group.members.len(),
             group.lines
         );

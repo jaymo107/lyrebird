@@ -22,7 +22,7 @@ cd lyrebird
 cargo install --path .
 ```
 
-That puts `lyrebird` on your path. It reads PHP, TypeScript, JavaScript and the scripts in Vue files.
+That puts `lyrebird` on your path. It reads PHP, TypeScript, JavaScript and Vue files, both script and template.
 
 ## Usage
 
@@ -47,6 +47,16 @@ lyrebird scan app
 ```
 
 Groups are ranked by roughly how many lines a merge would save, after the new function and its calls are added back. Loose matches count for less. Groups that would save nothing are only counted; `--all` lists them. `functions` are whole functions that match; `statements` are matching passages inside functions.
+
+In Vue templates, `elements` are whole blocks that match and `siblings` are repeated neighbours inside blocks that otherwise differ. When the same files share both template and script, they are listed once as `components`, with the line range of each part:
+
+```
+[8] components x2, 154 lines each, ~120 removable, sim 1.00, template identical, script identical
+  assets/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159 <script>
+  assets/js/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159 <script>
+```
+
+The saving for a template takes off the cost of the new component: its file, its props, and an import and a tag wherever it is used. A template match that would save fewer than five lines counts as saving nothing.
 
 | Option | What it does |
 |---|---|
@@ -172,6 +182,24 @@ We read the code behind these three. They are suggestions and have not been appl
 | BookStack | `PermissionsController` has four pairs of show and update methods, for pages, chapters, books and shelves. They differ in the lookup, view and message. | One private show and one private update that take the entity |
 | Firefly III | A 45-line average calculation appears seven times across four report controllers. | One shared method that keeps the differences: sort order, and source or destination account |
 
+### Vue templates
+
+We merged what `scan` pointed to in scratch copies of eight Vue projects, five of them public, and counted the lines. Each merge was checked with what the project had: type checks, lint, tests or a build. None was tried in a browser or sent to the project.
+
+| Project | What is repeated | Estimate | Lines deleted |
+|---|---|---:|---:|
+| Pixelfed | The header, tabs and script of four group pages | 334 | 494 |
+| GitLab | Three database checker pages, with their tests | 91 | 216 |
+| Pixelfed | Buttons in the autospam admin page | 47 | 39 |
+| Koel | The add and edit radio station forms | 21 | 33 |
+| Jetstream | Two confirm-and-cancel dialog footers | 14 | 21 |
+
+Over 24 merges the estimates came to about 1,900 lines and 2,450 were deleted. Nine estimates were within 30%; most of the rest were too low. Treat the number as a way to rank, not a promise.
+
+Of 64 listed template groups read by hand in eight projects, 62 were real copies and 19 were worth merging. Most of the others were small or forked on purpose. Above 30 lines, about half were worth merging.
+
+Copies also hide bugs. Pixelfed's `GroupMembers.vue` repeats its member list four times: three mark the founder with `member.role == 'founder'`, and the fourth still checks `member.is_admin`.
+
 ### Helping an AI agent
 
 Measured with version 0.1.0, before groups were ranked by what a merge would save. We asked Claude Sonnet 5.5 for the 10 best refactors in BookStack, three times with Lyrebird and three times without. Averages:
@@ -205,13 +233,30 @@ We copied up to 300 real Firefly III functions, edited each copy, and counted ho
 | One statement removed | 77% |
 | Several edits at once, light / medium / heavy | 94% / 79% / 69% |
 
+The same for blocks of Vue template with at least 12 tags and attributes. Koel was used for tuning, GitLab and Pixelfed were not.
+
+| Edit | Koel | GitLab | Pixelfed |
+|---|---:|---:|---:|
+| Text and values changed | 99% | 100% | 96% |
+| Class lists changed | 99% | 100% | 96% |
+| One attribute added | 98% | 98% | 94% |
+| One attribute removed | 95% | 98% | 87% |
+| One element added | 98% | 99% | 92% |
+| One element removed | 90% | 94% | 84% |
+| Wrapped in another element | 98% | 98% | 88% |
+| Two neighbours swapped | 96% | 97% | 91% |
+| Pasted into a bigger template | 99% | 99% | 99% |
+| Several edits at once | 84% | 86% | 76% |
+
 ## What it won't find
 
 - The same behaviour written in a genuinely different way.
 - Copies of very short functions that have also been heavily edited.
 - It also can't tell you whether merging is a good idea. Two functions can look alike and have good reasons to stay apart.
 
-- Vue templates and styles. Only the `<script>` part is read.
+- Small pieces of Vue template that have been edited. A few tags carry too little evidence.
+- Vue styles, and templates written in Pug.
+- A copy that is missing something the others have, such as a `:disabled`. It shows that copies differ, not which one is wrong.
 - Copies between languages. PHP is only compared with PHP. TypeScript, JavaScript and Vue scripts are compared with each other.
 
 By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.spec.*` and `*.min.*` scripts, JavaScript or TypeScript that looks minified (over 300 bytes a line on average), and anything in `.gitignore`. To leave out more, such as translation files, list them in a `.ignore` file, which works like `.gitignore`.
@@ -223,6 +268,8 @@ By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.s
 3. Functions match when they share enough short runs of tokens. Rare runs count for more than everyday boilerplate.
 4. Repeated runs of statements are found the same way, inside functions that otherwise differ.
 5. Matches are grouped, repeats are dropped, and the groups are ranked.
+
+Vue templates are compared separately from scripts, so adding templates does not change which functions match.
 
 Each language is a block of settings in [src/language.rs](src/language.rs).
 
