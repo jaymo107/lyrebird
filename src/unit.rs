@@ -363,22 +363,14 @@ pub struct Leaf {
     pub text: String,
 }
 
-pub fn leaves(language: &Language, source: &[u8], bytes: (usize, usize)) -> Vec<Leaf> {
+pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let mut found = Vec::new();
     if let Some(tree) = parser.parse((language.prepare)(source), None) {
-        collect_leaves(
-            language,
-            tree.root_node(),
-            None,
-            source,
-            bytes,
-            None,
-            &mut found,
-        );
+        collect_leaves(language, tree.root_node(), None, source, None, &mut found);
     }
     found
 }
@@ -388,13 +380,10 @@ fn collect_leaves(
     node: Node,
     parent: Option<Node>,
     source: &[u8],
-    bytes: (usize, usize),
     skip: Option<Node>,
     found: &mut Vec<Leaf>,
 ) {
-    if node.end_byte() <= bytes.0
-        || node.start_byte() >= bytes.1
-        || language.ignored.contains(&node.kind())
+    if language.ignored.contains(&node.kind())
         || skip.is_some_and(|skipped| skipped.id() == node.id())
     {
         return;
@@ -423,7 +412,7 @@ fn collect_leaves(
     };
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        collect_leaves(language, child, Some(node), source, bytes, skip, found);
+        collect_leaves(language, child, Some(node), source, skip, found);
     }
 }
 

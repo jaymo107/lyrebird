@@ -1415,6 +1415,13 @@ fn frontend_tests_and_minified_files_are_skipped_unless_checked() {
     }
     std::fs::create_dir(dir.join("node_modules")).unwrap();
     write(&dir.join("node_modules"), "b.ts", USE_QUEUE);
+    let bundle = USE_QUEUE.replace('\n', " ");
+    write(&dir, "bundle-D23ksy47.mjs", &bundle);
+    write(
+        &dir,
+        "icon.vue",
+        &format!("<template><path d=\"{}\" /></template>", "M1 2".repeat(400)),
+    );
     let report = scan_dir(&dir, &[]);
     let file = dir.join("a.test.ts");
     let checked = text(&run(&[
@@ -1424,7 +1431,7 @@ fn frontend_tests_and_minified_files_are_skipped_unless_checked() {
         dir.to_str().unwrap(),
     ]));
     std::fs::remove_dir_all(dir).unwrap();
-    assert_eq!(report["files"], 1);
+    assert_eq!(report["files"], 2, "a.ts and icon.vue: {report}");
     assert!(
         checked.contains("exact 1.00 a.ts:1-16 useQueue"),
         "{checked}"
@@ -2074,4 +2081,45 @@ fn a_component_is_called_identical_only_when_all_of_it_is() {
         differs.starts_with("template differs: players|posts|topics"),
         "{report}"
     );
+}
+#[test]
+fn only_real_script_tags_start_vue_code() {
+    let plain = vue(USE_QUEUE);
+    for (name, from, to) in [
+        (
+            "comment",
+            "<template>\n",
+            "<template><!-- was in <script> `once` -->\n",
+        ),
+        (
+            "component",
+            "<template>\n",
+            "<template><scripts-list title=\"`\" />\n",
+        ),
+        (
+            "self-closing",
+            "<script setup",
+            "<script src=\"x.js\" /> ` <script setup",
+        ),
+        (
+            "single-quotes",
+            "<script setup",
+            "<script data-x='a>`b' setup",
+        ),
+    ] {
+        let dir = temp_dir(&format!("script-{name}"));
+        write(&dir, "a.vue", &plain);
+        let odd = plain.replacen(from, to, 1);
+        assert_ne!(odd, plain, "{name}");
+        write(&dir, "b.vue", &odd);
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(report["groups"][0]["similarity"], 1.0, "{name}: {report}");
+        assert_eq!(
+            spans(&report)[0],
+            ["a.vue:6-21 useQueue", "b.vue:6-21 useQueue"],
+            "{name}"
+        );
+        assert_eq!(report["groups"][0]["differs"], "identical", "{name}");
+    }
 }

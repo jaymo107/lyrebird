@@ -23,12 +23,28 @@ pub struct Language {
     pub called: &'static [ChildOf],
     pub named_by: &'static [ChildOf],
     pub skipped_files: &'static [&'static str],
+    pub minified_line: Option<usize>,
     pub headers: &'static [&'static str],
     pub fixed: &'static [&'static str],
     pub slots: &'static [&'static str],
     pub markup: bool,
     pub prepare: fn(&[u8]) -> Cow<[u8]>,
     pub reads: fn(&str, &str) -> Reads,
+}
+
+impl Language {
+    pub fn skips(&self, path: &Path) -> bool {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if self.skipped_files.iter().any(|part| name.contains(part)) {
+            return true;
+        }
+        self.minified_line.is_some_and(|limit| {
+            std::fs::read(path).is_ok_and(|source| {
+                let lines = source.iter().filter(|byte| **byte == b'\n').count() + 1;
+                source.len() / lines > limit
+            })
+        })
+    }
 }
 
 /// What a piece of markup takes from the file around it.
@@ -70,6 +86,7 @@ fn php() -> Language {
         called: &[],
         named_by: &[],
         skipped_files: &[],
+        minified_line: None,
         headers: &[],
         fixed: &[],
         slots: &[],
@@ -131,6 +148,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
             ("assignment_expression", "left"),
         ],
         skipped_files: &[".test.", ".spec.", ".min."],
+        minified_line: Some(300),
         headers: &[],
         fixed: &[],
         slots: &[],

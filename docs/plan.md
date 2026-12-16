@@ -93,6 +93,7 @@ struct Language {            // a connector is data, not behaviour
     called: &'static [ChildOf],           // (parent, field) where a variable is really a name
     named_by: &'static [ChildOf],         // (parent, field) that names a function held in a variable
     skipped_files: &'static [&'static str],
+    minified_line: Option<usize>,         // skip files whose average line is longer: committed build output
     embedded_in: Option<(&'static str, &'static str)>, // <script> in Vue; the rest is blanked so lines stay right
 }
 ```
@@ -101,7 +102,7 @@ struct Language {            // a connector is data, not behaviour
 
 Crates: tree-sitter, tree-sitter-php, tree-sitter-typescript, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
 
-**Connector boundary.** Everything language-specific lives in `language.rs`; matching, grouping and reports never know which language they are reading. Languages are only compared with themselves.
+**Connector boundary.** Everything language-specific lives in `language.rs`; matching, grouping and reports never know which language they are reading. Connectors that share an `id` are compared with each other, and no others.
 
 TypeScript, JavaScript and Vue scripts share one token space, so a copy moved between them is found. What the second language settled:
 - Variables and called functions share one node kind (`identifier`), so `called` looks at the parent. Python will need the same.
@@ -119,6 +120,8 @@ TypeScript, JavaScript and Vue scripts share one token space, so a copy moved be
 | two statements swapped | 91% | 93% |
 
 Functions nested inside each other never match. Before that rule, a composable matched its own callbacks.
+
+JSX inside a Vue script (`lang="tsx"`) is not understood: those functions are missed, and only the passages around them are compared.
 
 Known TypeScript noise: runs of unrelated constants (`const A = 1; const B = 2;`) share a shape and can rank mid-list. One visible group in each app.
 

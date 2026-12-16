@@ -6,7 +6,7 @@ mod report;
 mod unit;
 
 use clap::Parser;
-use component::Markup;
+use component::Sources;
 use ignore::WalkBuilder;
 use language::Language;
 use matching::{Group, Kind, Match, Matcher, Member, Tier, statement_groups};
@@ -108,10 +108,9 @@ fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
             language::for_path(languages, path)
                 .next()
-                .is_some_and(|language| !language.skipped_files.iter().any(|s| name.contains(s)))
+                .is_some_and(|language| !language.skips(path))
         })
         .collect();
     paths.sort();
@@ -214,11 +213,11 @@ fn passages(corpus: &Corpus) -> Vec<Group> {
     .collect()
 }
 
-fn ranked_groups(mut groups: Vec<Group>, markup: &mut Markup) -> Vec<Group> {
+fn ranked_groups(mut groups: Vec<Group>, sources: &mut Sources) -> Vec<Group> {
     groups
         .iter_mut()
         .filter(|group| group.kind.is_markup())
-        .for_each(|group| markup.price(group));
+        .for_each(|group| sources.price(group));
     report::rank(&mut groups);
     groups
 }
@@ -276,9 +275,9 @@ fn scan(
         return Err(format!("--only {only} matches no scanned file"));
     }
     let matchers = matchers(&corpus);
-    let mut markup = Markup::new(&root, &languages);
+    let mut sources = Sources::new(&root, &languages);
     let mut build = |level| {
-        let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut markup);
+        let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
         report::drop_repeated(&mut groups);
         let mut groups = component::combine(groups);
         report::rank(&mut groups);
@@ -309,16 +308,13 @@ fn scan(
         report
             .groups
             .iter_mut()
-            .for_each(|group| report::describe(group, &root, &languages, &mut markup));
+            .for_each(|group| report::describe(group, &mut sources));
         output!(
             "{}\n",
             serde_json::to_string(&report).expect("report serializes")
         );
     } else {
-        output!(
-            "{}",
-            report::text(&mut report, &root, &languages, &mut markup, budget, more)
-        );
+        output!("{}", report::text(&mut report, &mut sources, budget, more));
     }
     Ok(())
 }
@@ -347,7 +343,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
         })
         .collect();
     let matchers = matchers(&corpus);
-    let mut markup = Markup::new(&root, &languages);
+    let mut sources = Sources::new(&root, &languages);
     let mut found = false;
     let mut printed: Vec<Member> = Vec::new();
     for (half, matcher) in [&corpus.code, &corpus.markup].into_iter().zip(&matchers) {
@@ -372,7 +368,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
                         mine.is_some() && theirs.is_some() && mine != theirs
                     })
                 });
-                if !markup.worth_merging(&member, &ranked) {
+                if !sources.worth_merging(&member, &ranked) {
                     continue;
                 }
                 let others = ranked.iter().map(|m| m.0.clone());
@@ -404,7 +400,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
         }
     }
     let ours = |member: &Member| query_names.contains(&member.path);
-    let mut groups = ranked_groups(passages(&corpus), &mut markup);
+    let mut groups = ranked_groups(passages(&corpus), &mut sources);
     groups.retain(|group| !group.kind.is_markup() || group.worth_listing());
     found |= groups.iter().any(|group| group.members.iter().any(ours));
     report::drop_repeated(&mut groups);

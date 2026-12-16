@@ -24,22 +24,24 @@ fn blank(source: &[u8]) -> Vec<u8> {
 }
 
 fn script_only(source: &[u8]) -> Cow<'_, [u8]> {
-    let tag_end = |from: usize| {
-        let mut quoted = false;
-        source[from..]
-            .iter()
-            .position(|byte| {
-                quoted ^= *byte == b'"';
-                *byte == b'>' && !quoted
-            })
-            .map(|offset| from + offset)
-    };
     let mut code = blank(source);
     let mut from = 0;
-    while let Some(start) = find(source, "<script", from).and_then(tag_end) {
-        let end = find(source, "</script>", start).unwrap_or(source.len());
-        code[start + 1..end].copy_from_slice(&source[start + 1..end]);
-        from = end;
+    while let Some(at) = find(source, "<", from) {
+        if source[at..].starts_with(b"<!--") {
+            from = find(source, "-->", at).unwrap_or(source.len());
+            continue;
+        }
+        let script = Tag::at(source, at)
+            .filter(|tag| &source[tag.name.clone()] == b"script" && !tag.closing);
+        let Some(tag) = script else {
+            from = at + 1;
+            continue;
+        };
+        from = tag.end;
+        if !tag.self_closing {
+            from = find(source, "</script>", tag.end).unwrap_or(source.len());
+            code[tag.end..from].copy_from_slice(&source[tag.end..from]);
+        }
     }
     Cow::Owned(code)
 }
@@ -172,6 +174,7 @@ fn template_only(source: &[u8]) -> Cow<'_, [u8]> {
 
 pub fn scripts() -> Language {
     Language {
+        minified_line: None,
         prepare: script_only,
         ..typescript(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), &["vue"])
     }
@@ -195,6 +198,7 @@ pub fn templates() -> Language {
         called: &[],
         named_by: &[],
         skipped_files: &[".test.", ".spec.", ".min."],
+        minified_line: None,
         headers: &["start_tag", "self_closing_tag", "end_tag"],
         fixed: &["tag_name", "attribute_name", "end_tag"],
         slots: &["#", "v-slot"],

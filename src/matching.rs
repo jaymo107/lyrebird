@@ -266,20 +266,24 @@ impl<'a> Matcher<'a> {
     }
 
     fn shared(&self, view: usize, a: usize, b: usize) -> f64 {
-        let (mut left, mut right) = (
-            self.profiles[a].runs[view].iter(),
-            self.profiles[b].runs[view].iter(),
-        );
-        let (mut x, mut y) = (left.next(), right.next());
+        let (a, b) = (&self.profiles[a].runs[view], &self.profiles[b].runs[view]);
+        let (small, mut large) = if a.len() <= b.len() {
+            (a, b.as_slice())
+        } else {
+            (b, a.as_slice())
+        };
         let mut sum = 0.0;
-        while let (Some(l), Some(r)) = (x, y) {
-            match l.0.cmp(&r.0) {
-                std::cmp::Ordering::Less => x = left.next(),
-                std::cmp::Ordering::Greater => y = right.next(),
-                std::cmp::Ordering::Equal => {
-                    sum += l.1.min(r.1);
-                    (x, y) = (left.next(), right.next());
-                }
+        for run in small {
+            let mut step = 1;
+            while step < large.len() && large[step].0 < run.0 {
+                step *= 2;
+            }
+            let reach = large.len().min(step + 1);
+            large = &large[large[..reach].partition_point(|other| other.0 < run.0)..];
+            match large.first() {
+                Some(other) if other.0 == run.0 => sum += run.1.min(other.1),
+                Some(_) => {}
+                None => break,
             }
         }
         sum

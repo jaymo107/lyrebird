@@ -1,10 +1,8 @@
-use crate::component::Markup;
-use crate::language::{self, Language};
+use crate::component::Sources;
 use crate::matching::{Group, Kind, Member, Tier};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
-use std::path::Path;
 
 pub const MEMBER_CAP: usize = 8;
 const NOTE_RESERVE: usize = 240;
@@ -36,14 +34,16 @@ pub fn rank(groups: &mut [Group]) {
 }
 
 pub fn drop_repeated(groups: &mut Vec<Group>) {
-    let mut listed_in: HashMap<(String, usize), Vec<usize>> = HashMap::new();
+    let mut files: HashMap<String, usize> = HashMap::new();
+    let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     let mut kept = 0;
     groups.retain(|group| {
-        let lines: HashSet<(String, usize)> = group
-            .members
-            .iter()
-            .flat_map(|member| (member.start..=member.end).map(|line| (member.path.clone(), line)))
-            .collect();
+        let mut lines: HashSet<(usize, usize)> = HashSet::new();
+        for member in &group.members {
+            let next = files.len();
+            let file = *files.entry(member.path.clone()).or_insert(next);
+            lines.extend((member.start..=member.end).map(|line| (file, line)));
+        }
         let mut shared: HashMap<usize, usize> = HashMap::new();
         for earlier in lines
             .iter()
@@ -63,10 +63,10 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
     });
 }
 
-pub fn describe(group: &mut Group, root: &Path, languages: &[Language], markup: &mut Markup) {
+pub fn describe(group: &mut Group, sources: &mut Sources) {
     if group.kind == Kind::Components {
         for part in &mut group.parts {
-            describe(part, root, languages, markup);
+            describe(part, sources);
         }
         let half = |name, is_markup| {
             let mut parts = group
@@ -82,40 +82,17 @@ pub fn describe(group: &mut Group, root: &Path, languages: &[Language], markup: 
     }
     group.differs = if group.similarity < 1.0 {
         "structure differs".to_string()
-    } else if group.kind.is_markup() {
-        listed(markup.differing(&group.members))
     } else {
-        listed(differences(group, root, languages))
+        listed(sources.differing(group))
     };
-}
-
-fn differences(group: &Group, root: &Path, languages: &[Language]) -> Vec<Vec<String>> {
-    let leaves: Vec<Vec<String>> = group
-        .members
-        .iter()
-        .map(|member| {
-            let source = std::fs::read(root.join(&member.path)).unwrap_or_default();
-            language::for_path(languages, Path::new(&member.path))
-                .filter(|language| !language.markup)
-                .flat_map(|language| crate::unit::leaves(language, &source, member.bytes))
-                .map(|leaf| leaf.text)
-                .collect()
-        })
-        .collect();
-    let width = leaves.iter().map(Vec::len).min().unwrap_or(0);
-    (0..width)
-        .map(|position| {
-            leaves
-                .iter()
-                .map(|member| member[position].clone())
-                .collect()
-        })
-        .collect()
 }
 
 fn listed(sets: Vec<Vec<String>>) -> String {
     let mut shown: Vec<String> = Vec::new();
     for mut values in sets {
+        if shown.len() == DIFFERENCES_SHOWN {
+            break;
+        }
         values.sort_unstable();
         values.dedup();
         if values.len() > 1 {
@@ -132,14 +109,7 @@ fn listed(sets: Vec<Vec<String>>) -> String {
     }
     match shown.is_empty() {
         true => "identical".to_string(),
-        false => format!(
-            "differs: {}",
-            shown
-                .into_iter()
-                .take(DIFFERENCES_SHOWN)
-                .collect::<Vec<_>>()
-                .join("; ")
-        ),
+        false => format!("differs: {}", shown.join("; ")),
     }
 }
 
@@ -201,9 +171,7 @@ pub fn member_lines(out: &mut String, members: &[&Member], cap: usize) {
 
 pub fn text(
     report: &mut Report,
-    root: &Path,
-    languages: &[Language],
-    markup: &mut Markup,
+    sources: &mut Sources,
     budget: Option<usize>,
     more: Option<(Tier, usize)>,
 ) -> String {
@@ -226,7 +194,7 @@ pub fn text(
             left.push(group.removable);
             continue;
         }
-        describe(group, root, languages, markup);
+        describe(group, sources);
         let mut entry = block(
             listed + 1,
             group,

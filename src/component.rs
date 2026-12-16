@@ -23,46 +23,50 @@ struct File {
 /// A tag or attribute name with the value or text that follows it.
 type Part<'a> = (&'a str, &'a str);
 
-pub struct Markup<'a> {
+/// The files groups were found in, read again to describe and price them.
+pub struct Sources<'a> {
     root: &'a Path,
     languages: &'a [Language],
-    files: HashMap<String, File>,
+    files: [HashMap<String, File>; 2],
 }
 
-impl<'a> Markup<'a> {
+impl<'a> Sources<'a> {
     pub fn new(root: &'a Path, languages: &'a [Language]) -> Self {
-        Markup {
+        Sources {
             root,
             languages,
-            files: HashMap::new(),
+            files: Default::default(),
         }
     }
 
-    fn language(&self, path: &str) -> &'a Language {
+    fn language(&self, path: &str, markup: bool) -> &'a Language {
         language::for_path(self.languages, Path::new(path))
-            .find(|language| language.markup)
-            .expect("markup comes from a markup language")
+            .find(|language| language.markup == markup)
+            .expect("a group comes from one of the languages of its files")
     }
 
-    fn load(&mut self, members: &[Member]) {
+    fn load(&mut self, members: &[Member], markup: bool) {
         for member in members {
-            if self.files.contains_key(&member.path) {
+            if self.files[usize::from(markup)].contains_key(&member.path) {
                 continue;
             }
             let bytes = std::fs::read(self.root.join(&member.path)).unwrap_or_default();
-            let leaves = unit::leaves(self.language(&member.path), &bytes, (0, bytes.len()));
+            let leaves = unit::leaves(self.language(&member.path, markup), &bytes);
             let source = String::from_utf8_lossy(&bytes).into_owned();
-            self.files
-                .insert(member.path.clone(), File { source, leaves });
+            self.files[usize::from(markup)].insert(member.path.clone(), File { source, leaves });
         }
     }
 
-    fn parts(&self, member: &Member) -> Vec<Part<'_>> {
-        let leaves = &self.files[&member.path].leaves;
+    fn leaves(&self, member: &Member, markup: bool) -> &[Leaf] {
+        let leaves = &self.files[usize::from(markup)][&member.path].leaves;
         let from = leaves.partition_point(|leaf| leaf.start < member.bytes.0);
         let to = leaves.partition_point(|leaf| leaf.start < member.bytes.1);
+        &leaves[from..to]
+    }
+
+    fn parts(&self, member: &Member) -> Vec<Part<'_>> {
         let mut parts: Vec<Part> = Vec::new();
-        for leaf in &leaves[from..to] {
+        for leaf in self.leaves(member, true) {
             match parts.last_mut() {
                 Some(last) if !leaf.fixed && last.1.is_empty() => last.1 = &leaf.text,
                 _ if leaf.fixed => parts.push((&leaf.text, "")),
@@ -74,10 +78,26 @@ impl<'a> Markup<'a> {
 
     /// The sets of words that differ between copies. A name that differs in ten places is one set,
     /// because a component takes it as one prop.
-    pub fn differing(&mut self, members: &[Member]) -> Vec<Vec<String>> {
-        self.load(members);
-        let copies: Vec<Vec<Part>> = members.iter().map(|member| self.parts(member)).collect();
-        differing(&copies[0], &copies, &pairs_in_order(&copies))
+    pub fn differing(&mut self, group: &Group) -> Vec<Vec<String>> {
+        let members = &group.members;
+        self.load(members, group.kind.is_markup());
+        if group.kind.is_markup() {
+            let copies: Vec<Vec<Part>> = members.iter().map(|member| self.parts(member)).collect();
+            return differing(&copies[0], &copies, &pairs_in_order(&copies));
+        }
+        let copies: Vec<&[Leaf]> = members
+            .iter()
+            .map(|member| self.leaves(member, false))
+            .collect();
+        let width = copies.iter().map(|copy| copy.len()).min().unwrap_or(0);
+        (0..width)
+            .filter(|&at| {
+                copies
+                    .iter()
+                    .any(|copy| copy[at].text != copies[0][at].text)
+            })
+            .map(|at| copies.iter().map(|copy| copy[at].text.clone()).collect())
+            .collect()
     }
 
     pub fn worth_merging(&mut self, member: &Member, matches: &[(Member, Match)]) -> bool {
@@ -104,7 +124,7 @@ impl<'a> Markup<'a> {
     /// an import and a tag wherever it is used.
     pub fn price(&mut self, group: &mut Group) {
         let members = &group.members;
-        self.load(members);
+        self.load(members, true);
         let lines = |member: &Member| member.end - member.start + 1;
         let longest = (0..members.len())
             .max_by_key(|&at| (lines(&members[at]), std::cmp::Reverse(at)))
@@ -122,9 +142,9 @@ impl<'a> Markup<'a> {
             })
             .sum();
         let member = &members[longest];
-        let source = &self.files[&member.path].source;
+        let source = &self.files[1][&member.path].source;
         let markup = source.get(member.bytes.0..member.bytes.1).unwrap_or("");
-        let reads = (self.language(&member.path).reads)(markup, source);
+        let reads = (self.language(&member.path, true).reads)(markup, source);
         let passed = differing(base, &copies, &aligned)
             .iter()
             .filter(|set| {
