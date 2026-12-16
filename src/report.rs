@@ -1,4 +1,4 @@
-use crate::component::Sources;
+use crate::component::Files;
 use crate::matching::{Group, Kind, Member, Tier};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -63,7 +63,7 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
     });
 }
 
-pub fn describe(group: &mut Group, sources: &mut Sources) {
+pub fn describe(group: &mut Group, sources: &mut Files) {
     if group.kind == Kind::Components {
         for part in &mut group.parts {
             describe(part, sources);
@@ -144,9 +144,12 @@ fn component_lines(out: &mut String, members: &[Member], cap: usize) {
         let spans: Vec<String> = file
             .iter()
             .map(|m| {
-                format!("{}-{} {}", m.start, m.end, m.name)
-                    .trim_end()
-                    .to_string()
+                let name = if m.name.is_empty() {
+                    "<script>"
+                } else {
+                    &m.name
+                };
+                format!("{}-{} {name}", m.start, m.end)
             })
             .collect();
         writeln!(out, "  {}:{}", file[0].path, spans.join(", ")).expect("writing to a String");
@@ -171,7 +174,7 @@ pub fn member_lines(out: &mut String, members: &[&Member], cap: usize) {
 
 pub fn text(
     report: &mut Report,
-    sources: &mut Sources,
+    sources: &mut Files,
     budget: Option<usize>,
     more: Option<(Tier, usize)>,
 ) -> String {

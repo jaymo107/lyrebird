@@ -1,4 +1,4 @@
-use crate::language::{self, Language};
+use crate::language::{self, Import, Language};
 use crate::matching::{Group, Kind, Match, Member, Tier};
 use crate::unit::{self, Leaf};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -16,7 +16,8 @@ const SHORTEST_STRETCH: usize = 8;
 const ALIGNED_AT_MOST: usize = 4_000_000;
 
 struct File {
-    source: String,
+    source: Vec<u8>,
+    imports: Vec<Import>,
     leaves: Vec<Leaf>,
 }
 
@@ -24,15 +25,15 @@ struct File {
 type Part<'a> = (&'a str, &'a str);
 
 /// The files groups were found in, read again to describe and price them.
-pub struct Sources<'a> {
+pub struct Files<'a> {
     root: &'a Path,
     languages: &'a [Language],
     files: [HashMap<String, File>; 2],
 }
 
-impl<'a> Sources<'a> {
+impl<'a> Files<'a> {
     pub fn new(root: &'a Path, languages: &'a [Language]) -> Self {
-        Sources {
+        Files {
             root,
             languages,
             files: Default::default(),
@@ -50,10 +51,14 @@ impl<'a> Sources<'a> {
             if self.files[usize::from(markup)].contains_key(&member.path) {
                 continue;
             }
-            let bytes = std::fs::read(self.root.join(&member.path)).unwrap_or_default();
-            let leaves = unit::leaves(self.language(&member.path, markup), &bytes);
-            let source = String::from_utf8_lossy(&bytes).into_owned();
-            self.files[usize::from(markup)].insert(member.path.clone(), File { source, leaves });
+            let source = std::fs::read(self.root.join(&member.path)).unwrap_or_default();
+            let language = self.language(&member.path, markup);
+            let file = File {
+                leaves: unit::leaves(language, &source),
+                imports: (language.imports)(&String::from_utf8_lossy(&source)),
+                source,
+            };
+            self.files[usize::from(markup)].insert(member.path.clone(), file);
         }
     }
 
@@ -142,9 +147,10 @@ impl<'a> Sources<'a> {
             })
             .sum();
         let member = &members[longest];
-        let source = &self.files[1][&member.path].source;
-        let markup = source.get(member.bytes.0..member.bytes.1).unwrap_or("");
-        let reads = (self.language(&member.path, true).reads)(markup, source);
+        let file = &self.files[1][&member.path];
+        let markup = file.source.get(member.bytes.0..member.bytes.1);
+        let markup = String::from_utf8_lossy(markup.unwrap_or_default());
+        let reads = (self.language(&member.path, true).reads)(&markup, &file.imports);
         let passed = differing(base, &copies, &aligned)
             .iter()
             .filter(|set| {
@@ -191,7 +197,18 @@ pub fn combine(groups: Vec<Group>) -> Vec<Group> {
     combined
 }
 
-fn component(parts: Vec<Group>) -> Group {
+fn component(ranked: Vec<Group>) -> Group {
+    let mut parts: Vec<Group> = Vec::new();
+    for group in ranked {
+        let mut others = parts.iter().flat_map(|part| &part.members);
+        let repeats = |other: &Member| {
+            let mut members = group.members.iter();
+            members.any(|member| member.contains(other) || other.contains(member))
+        };
+        if !others.any(repeats) {
+            parts.push(group);
+        }
+    }
     let mut members: Vec<Member> = parts.iter().flat_map(|part| part.members.clone()).collect();
     members.sort_by(|a, b| (&a.path, a.start).cmp(&(&b.path, b.start)));
     let exact = parts.iter().all(|part| part.tier == Tier::Exact);

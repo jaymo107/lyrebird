@@ -1898,6 +1898,35 @@ fn a_component_copied_in_template_and_script_is_one_finding() {
 }
 
 #[test]
+fn a_part_inside_another_part_is_counted_once() {
+    let dir = temp_dir("nested-parts");
+    let wrapped = |name: &str, between: &str| {
+        let inner = PAGER.replace("rows", "page").repeat(2);
+        paged(name).replace(
+            &PAGER.replace("rows", name),
+            &format!("<section class=\"{name}\">\n{between}{inner}{TITLES}</section>\n"),
+        )
+    };
+    let own = |name: &str| -> String {
+        (0..45)
+            .map(|n| format!("<my-{} :row=\"{name}{}\" />\n", n % 9, n % 15))
+            .collect()
+    };
+    for name in ["post", "topic"] {
+        write(&dir, &format!("{name}.vue"), &wrapped(name, &own(name)));
+    }
+    let report = scan_dir(&dir, &["--all"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let group = &report["groups"][0];
+    assert_eq!(group["kind"], "components", "{report}");
+    assert_eq!(group["lines"], 8 + 11, "{report}");
+}
+
+/// Written to disk as bytes that are not valid UTF-8.
+const NOT_TEXT: &str =
+    "// \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+
+#[test]
 fn markup_savings_charge_for_a_component_its_props_and_every_use() {
     let rows = |read: &str| -> String {
         (0..20)
@@ -1939,6 +1968,23 @@ fn markup_savings_charge_for_a_component_its_props_and_every_use() {
             lines - 10 - 3 - 3 * 5,
         ),
         (
+            "names every template can use",
+            ["", "", ""].map(|_| {
+                let read = ":href=\"encodeURIComponent('x')\" @click=\"isNaN(Symbol(1))\"";
+                (list("L", read), "")
+            }),
+            lines - 2 - 3 - 3,
+        ),
+        (
+            "bytes that are not text before the markup",
+            ["", "", ""].map(|_| {
+                let last = "title=\"Row 19\"";
+                let read = format!("{last} :key=\"page.id\"");
+                (list("L", "hidden").replace(last, &read), NOT_TEXT)
+            }),
+            lines - 8 - 3 - 3,
+        ),
+        (
             "an import that moves out with the markup",
             ["", "", ""].map(|_| (list("L", ":key=\"fa\""), "import { fa } from 'icons';")),
             lines - 2 - 3 - 3 + 2,
@@ -1947,8 +1993,15 @@ fn markup_savings_charge_for_a_component_its_props_and_every_use() {
         let dir = temp_dir("markup-cost");
         for (page, (markup, line)) in ["A", "B", "C"].iter().zip(&pages) {
             let script = script(line, page);
-            let source = format!("<template>\n<{page}>\n{markup}</{page}>\n</template>\n{script}");
-            write(&dir, &format!("{page}.vue"), &source);
+            let source = format!("{script}<template>\n<{page}>\n{markup}</{page}>\n</template>\n");
+            let invalid = source
+                .bytes()
+                .map(|byte| if byte == 0 { 0xff } else { byte });
+            std::fs::write(
+                dir.join(format!("{page}.vue")),
+                invalid.collect::<Vec<u8>>(),
+            )
+            .unwrap();
         }
         let report = scan_dir(&dir, &["--level", "exact"]);
         std::fs::remove_dir_all(dir).unwrap();

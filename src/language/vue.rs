@@ -1,6 +1,7 @@
-use super::{Language, Reads, typescript};
+use super::{Import, Language, Reads, typescript};
 use crate::unit::words;
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 type Bytes = std::ops::Range<usize>;
 
@@ -204,11 +205,12 @@ pub fn templates() -> Language {
         slots: &["#", "v-slot"],
         markup: true,
         prepare: template_only,
+        imports,
         reads,
     }
 }
 
-const NOT_STATE: [&str; 39] = [
+const NOT_STATE: [&str; 51] = [
     "true",
     "false",
     "null",
@@ -248,6 +250,18 @@ const NOT_STATE: [&str; 39] = [
     "Infinity",
     "NaN",
     "any",
+    "function",
+    "delete",
+    "isFinite",
+    "isNaN",
+    "encodeURI",
+    "encodeURIComponent",
+    "decodeURI",
+    "decodeURIComponent",
+    "RegExp",
+    "BigInt",
+    "Symbol",
+    "Error",
 ];
 
 fn is_name(word: &str) -> bool {
@@ -354,24 +368,35 @@ fn attributes(tag: &str) -> Vec<(&str, Option<&str>)> {
     found
 }
 
-/// Import statements, each as the names it brings in and its text up to the path.
-fn imports(file: &str) -> Vec<(Vec<&str>, &str)> {
+fn imports(file: &str) -> Vec<Import> {
+    let mut uses: HashMap<&str, usize> = HashMap::new();
+    for word in words(file) {
+        *uses.entry(word).or_default() += 1;
+    }
     let mut found = Vec::new();
     for (start, _) in file.match_indices("import ") {
         let starts_line = start == 0 || file[..start].ends_with('\n');
-        let Some(length) = file[start..].find(" from ").filter(|_| starts_line) else {
+        if !starts_line {
             continue;
+        }
+        let Some(length) = file[start..].find(" from ") else {
+            break;
         };
-        let statement = &file[start..start + length];
-        let names = words(&statement["import ".len()..])
-            .filter(|word| is_name(word) && *word != "type")
-            .collect();
-        found.push((names, statement));
+        let brought = || words(&file[start + "import ".len()..start + length]);
+        let names = brought().filter(|word| is_name(word) && *word != "type");
+        found.push(
+            names
+                .map(|name| {
+                    let here = brought().filter(|word| *word == name).count();
+                    (name.to_string(), uses[name] - here)
+                })
+                .collect(),
+        );
     }
     found
 }
 
-fn reads(markup: &str, file: &str) -> Reads {
+fn reads(markup: &str, imports: &[Import]) -> Reads {
     let mut reads = Reads::default();
     let source = markup.as_bytes();
     let mut at = 0;
@@ -392,16 +417,13 @@ fn reads(markup: &str, file: &str) -> Reads {
         }
     }
     reads.state = &reads.state - &reads.locals;
-    let uses = |text: &str, name: &str| words(text).filter(|word| *word == name).count();
-    for (names, statement) in imports(file) {
-        for name in &names {
-            reads.state.remove(*name);
+    let inside = |name: &str| words(markup).filter(|word| *word == name).count();
+    for import in imports {
+        for (name, _) in import {
+            reads.state.remove(name);
         }
-        let only_here = |name: &str| {
-            let inside = uses(markup, name);
-            inside > 0 && uses(file, name) == inside + uses(statement, name)
-        };
-        if !names.is_empty() && names.iter().all(|name| only_here(name)) {
+        let only_here = |(name, uses): &(String, usize)| *uses > 0 && inside(name) == *uses;
+        if !import.is_empty() && import.iter().all(only_here) {
             reads.own_imports += 1;
         }
     }

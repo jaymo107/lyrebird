@@ -99,7 +99,8 @@ struct Language {            // a connector is data, not behaviour
     fixed: &'static [&'static str],       // names the shape keeps: tags and attributes
     slots: &'static [&'static str],       // attributes that tie an element to its parent
     prepare: fn(&[u8]) -> Cow<[u8]>,      // blanks the other half of a Vue file so lines stay right
-    reads: fn(&str, &str) -> Reads,       // page state a piece of markup uses, which become props
+    imports: fn(&str) -> Vec<Import>,     // what a merge could take along
+    reads: fn(&str, &[Import]) -> Reads,  // page state a piece of markup uses, which become props
 }
 ```
 
@@ -151,7 +152,7 @@ Planted copies of blocks with 12 or more tags and attributes, up to 300 per app.
 
 The lows are Jetstream, which has only 36 blocks. Without the size limit, recall is 55-91%.
 
-Precision, 64 listed groups read by hand in eight projects: 19 worth merging, 43 real copies not worth it, 2 coincidences. The target was 60% worth merging, so this misses it; the coincidence target (15%) is met. Above 30 lines, 12 of 25 were worth merging. The formula above was chosen using these labels, so expect a little worse on new projects.
+Precision, 64 listed groups read by hand in eight projects: 19 worth merging, 43 real copies not worth it, 2 coincidences. The target was 60% worth merging, so this misses it; the coincidence target (15%) is met. Above 30 lines, 12 of 23 were worth merging. The formula above was chosen using these labels, so expect a little worse on new projects.
 
 Estimates against 24 real merges: about 1,900 lines estimated, 2,450 deleted, 9 within 30%. Most miss low, because a merge often takes more script with it than the part that matched.
 
@@ -168,7 +169,7 @@ Half the output is five lines or fewer. One it would have caught: a missing null
 
 Tried and left out: **flagging the copy that lacks something the others have** (an attribute, a condition). Ten flags over seven projects, one worth a look, against a target of six in ten. The differences were nearly all deliberate, and it missed the one known case.
 
-Scan time with templates is 1.0 to 2.9 times scripts alone, and 2.5 seconds at most (GitLab's frontend, 375 MB). The target was twice; Pixelfed (0.9s) and two others miss it, because their templates are larger than their scripts.
+Scan time with templates is 1.0 to 3 times scripts alone, and 2.5 seconds at most (GitLab's frontend, 375 MB). The target was twice; Pixelfed (0.9s) and two others miss it, because their templates are larger than their scripts.
 
 Known TypeScript noise: runs of unrelated constants (`const A = 1; const B = 2;`) share a shape and can rank mid-list. One visible group in each app.
 

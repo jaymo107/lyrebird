@@ -6,7 +6,7 @@ mod report;
 mod unit;
 
 use clap::Parser;
-use component::Sources;
+use component::Files;
 use ignore::WalkBuilder;
 use language::Language;
 use matching::{Group, Kind, Match, Matcher, Member, Tier, statement_groups};
@@ -213,7 +213,7 @@ fn passages(corpus: &Corpus) -> Vec<Group> {
     .collect()
 }
 
-fn ranked_groups(mut groups: Vec<Group>, sources: &mut Sources) -> Vec<Group> {
+fn ranked_groups(mut groups: Vec<Group>, sources: &mut Files) -> Vec<Group> {
     groups
         .iter_mut()
         .filter(|group| group.kind.is_markup())
@@ -275,7 +275,7 @@ fn scan(
         return Err(format!("--only {only} matches no scanned file"));
     }
     let matchers = matchers(&corpus);
-    let mut sources = Sources::new(&root, &languages);
+    let mut sources = Files::new(&root, &languages);
     let mut build = |level| {
         let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
         report::drop_repeated(&mut groups);
@@ -343,7 +343,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
         })
         .collect();
     let matchers = matchers(&corpus);
-    let mut sources = Sources::new(&root, &languages);
+    let mut sources = Files::new(&root, &languages);
     let mut found = false;
     let mut printed: Vec<Member> = Vec::new();
     for (half, matcher) in [&corpus.code, &corpus.markup].into_iter().zip(&matchers) {

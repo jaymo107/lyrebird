@@ -52,8 +52,8 @@ In Vue templates, `elements` are whole blocks that match and `siblings` are repe
 
 ```
 [8] components x2, 154 lines each, ~120 removable, sim 1.00, template identical, script identical
-  assets/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159
-  assets/js/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159
+  assets/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159 <script>
+  assets/js/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159 <script>
 ```
 
 The saving for a template takes off the cost of the new component: its file, its props, and an import and a tag wherever it is used. A template match that would save fewer than five lines counts as saving nothing.

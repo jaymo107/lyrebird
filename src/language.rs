@@ -29,7 +29,8 @@ pub struct Language {
     pub slots: &'static [&'static str],
     pub markup: bool,
     pub prepare: fn(&[u8]) -> Cow<[u8]>,
-    pub reads: fn(&str, &str) -> Reads,
+    pub imports: fn(&str) -> Vec<Import>,
+    pub reads: fn(&str, &[Import]) -> Reads,
 }
 
 impl Language {
@@ -46,6 +47,9 @@ impl Language {
         })
     }
 }
+
+/// The names one import brings in, and how often the rest of the file uses each.
+pub type Import = Vec<(String, usize)>;
 
 /// What a piece of markup takes from the file around it.
 #[derive(Default)]
@@ -92,6 +96,7 @@ fn php() -> Language {
         slots: &[],
         markup: false,
         prepare: |source| Cow::Borrowed(source),
+        imports: |_| Vec::new(),
         reads: |_, _| Reads::default(),
     }
 }
@@ -154,6 +159,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
         slots: &[],
         markup: false,
         prepare: |source| Cow::Borrowed(source),
+        imports: |_| Vec::new(),
         reads: |_, _| Reads::default(),
     }
 }
