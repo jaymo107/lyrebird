@@ -151,24 +151,23 @@ impl<'a> Markup<'a> {
 
 /// Groups in the template and the script of the same files are one component, not several findings.
 pub fn combine(groups: Vec<Group>) -> Vec<Group> {
+    let files = |group: &Group| -> Vec<String> {
+        let saves = group.tier != Tier::Related && group.removable > 0;
+        let files = group.files().into_iter().filter(|_| saves);
+        files.map(str::to_string).collect()
+    };
+    let mut halves: HashMap<Vec<String>, [bool; 2]> = HashMap::new();
+    for group in &groups {
+        halves.entry(files(group)).or_default()[usize::from(group.kind.is_markup())] = true;
+    }
+    let (together, mut combined): (Vec<Group>, Vec<Group>) = groups
+        .into_iter()
+        .partition(|group| files(group).len() > 1 && halves[&files(group)] == [true, true]);
     let mut by_files: BTreeMap<Vec<String>, Vec<Group>> = BTreeMap::new();
-    let mut combined = Vec::new();
-    for group in groups {
-        let files: Vec<String> = group.files().into_iter().map(str::to_string).collect();
-        if group.tier == Tier::Related || group.removable == 0 || files.len() < 2 {
-            combined.push(group);
-        } else {
-            by_files.entry(files).or_default().push(group);
-        }
+    for group in together {
+        by_files.entry(files(&group)).or_default().push(group);
     }
-    for parts in by_files.into_values() {
-        let markup = parts.iter().filter(|part| part.kind.is_markup()).count();
-        if markup == 0 || markup == parts.len() {
-            combined.extend(parts);
-        } else {
-            combined.push(component(parts));
-        }
-    }
+    combined.extend(by_files.into_values().map(component));
     combined
 }
 

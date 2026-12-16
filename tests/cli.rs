@@ -2028,6 +2028,29 @@ fn common_tags_that_line_up_by_chance_save_nothing() {
 }
 
 #[test]
+fn equal_groups_stay_in_the_order_their_files_were_read() {
+    let dir = temp_dir("ties");
+    let function = |name: &str, operator: &str| {
+        let line = |n: usize| {
+            let sum = vec![format!("$b->{name}{n}"); n + 2].join(operator);
+            format!("    $a = {sum};\n")
+        };
+        let body: String = (0..8).map(line).collect();
+        format!("function {name}($b) {{\n{body}}}\n")
+    };
+    let [first, second, third] = [("first", "+"), ("second", "-"), ("third", "*")]
+        .map(|(name, operator)| function(name, operator));
+    write(&dir, "a.php", &format!("<?php\n{first}{second}{third}"));
+    write(&dir, "b.php", &format!("<?php\n{first}{third}"));
+    write(&dir, "c.php", &format!("<?php\n{second}"));
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let groups = report["groups"].as_array().unwrap().iter();
+    let names: Vec<&Value> = groups.map(|group| &group["members"][0]["name"]).collect();
+    assert_eq!(names, ["first", "second", "third"], "{report}");
+}
+
+#[test]
 fn a_component_is_called_identical_only_when_all_of_it_is() {
     let dir = temp_dir("partly-identical");
     let last: String = (0..12)
