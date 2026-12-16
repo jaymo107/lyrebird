@@ -163,8 +163,8 @@ impl<'a> Sources<'a> {
         };
         let cost = component + files * IMPORT_LINES + copies.len() * tag;
         let moved = reads.own_imports * (files - 1);
-        let repeated = (repeated * group.similarity).round() as usize;
-        let saving = (repeated + moved).saturating_sub(cost);
+        let net = (repeated.round() as usize + moved).saturating_sub(cost);
+        let saving = (net as f64 * group.similarity).round() as usize;
         group.removable = if saving < LEAST_SAVING { 0 } else { saving };
     }
 }

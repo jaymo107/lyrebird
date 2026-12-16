@@ -2006,11 +2006,11 @@ fn loose_markup_matches_count_for_less() {
     let report = wrapped_copies(&[row(""), row(&extra)]);
     let group = &report["groups"][0];
     let similarity = group["similarity"].as_f64().unwrap();
-    let cost = 2.0 + 2.0 + 2.0;
+    let (shared, cost) = (27.0, 2.0 + 2.0 + 2.0);
     assert!(similarity < 0.9, "{report}");
     assert_eq!(
         group["removable"],
-        (28.0 * similarity).round() - cost,
+        ((shared - cost) * similarity).round(),
         "{report}"
     );
 }
@@ -2030,8 +2030,13 @@ fn common_tags_that_line_up_by_chance_save_nothing() {
     let group = &report["groups"][0];
     let (wrapper, head, next, close) = (3.0, 1.0 + 24.0 * 6.0, 2.0, 1.0);
     let share = (head + next) / (wrapper + head + 10.0 * 4.0 + close);
-    let repeated = 38.0 * share * group["similarity"].as_f64().unwrap();
-    assert_eq!(group["removable"], repeated.round() - 6.0, "{report}");
+    let saving = (38.0_f64 * share).round() - 6.0;
+    let similarity = group["similarity"].as_f64().unwrap();
+    assert_eq!(
+        group["removable"],
+        (saving * similarity).round(),
+        "{report}"
+    );
 }
 
 #[test]
