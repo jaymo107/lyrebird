@@ -35,7 +35,7 @@ const STACK_BYTES: usize = 256 << 20;
 const MATCHES_SHOWN: usize = 3;
 
 #[derive(Parser)]
-#[command(about = "Find duplicated code")]
+#[command(version, about = "Find duplicated code")]
 enum Command {
     /// What is duplicated here?
     Scan {
@@ -241,11 +241,12 @@ fn scan(
             next,
             build(next)
                 .iter()
-                .filter(|group| group.tier == next)
+                .filter(|group| group.tier == next && (budget.is_none() || group.worth_listing()))
                 .count(),
         )
     });
     let mut report = Report {
+        version: report::VERSION.to_string(),
         root: root.to_string_lossy().into_owned(),
         level,
         files: corpus.files.len(),

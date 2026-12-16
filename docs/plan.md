@@ -65,7 +65,9 @@ One binary, used everywhere: by hand, by agents, on a cron, in CI.
 
 - `check` is the one agents run while writing code. `--fail` exits 1 when there is a match, for CI and hooks.
 - `check --changed` compares with the old contents of changed files, so a copy is still recognised after a big edit. A match is strong when it has every line the edit removed (names and values kept, variables blanked), or for a pure insertion the same two neighbouring lines. Comment, layout and variable-name edits are ignored. `--fail` only counts strong matches.
-- `scan` ranks by lines removable and stops at the budget (characters), then says how many groups were left out.
+- `scan` ranks by lines a merge would save. Passages: repeated lines, minus 4 for the new function and 1 per call, or 5 per call when the passage can return early, because every caller must then check and return. Functions: repeated lines x similarity, minus 3 per copy unless the structure is identical. The costs are estimates, checked by reading groups in a private Laravel app, Monica and Firefly III. About a quarter to a third of groups save nothing; text output only counts them. `related` groups are not hidden for saving nothing. Leaving a passage with `continue` or `break` is not counted as an early return, so those savings read high: 5 of 713 passages in the same three projects.
+- `compare` refuses reports from different versions, because what counts as removable can change.
+- `scan` stops at the budget (characters), then says how many groups were left out.
 
 Matching rules:
 

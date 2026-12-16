@@ -1057,3 +1057,177 @@ fn output_problems_do_not_look_like_success() {
         .unwrap();
     assert_eq!(closed.code(), Some(1));
 }
+
+fn passage_project(name: &str, passage: &str) -> std::path::PathBuf {
+    let dir = temp_dir(name);
+    for (class, operator) in [("A", "+"), ("B", "-"), ("C", "*")] {
+        let sum = |terms| format!("$total = {};\n", vec!["$price"; terms].join(operator));
+        let body = format!("{}{passage}{}", sum(60), sum(90));
+        write(&dir, &format!("{class}.php"), &function_file(class, &body));
+    }
+    dir
+}
+
+const LOOKUP: &str = "$node = $tree->find($id);\n$label = $node->label();\n$owner = $node->owner();\n$seen = $owner->touch($label);\n";
+const GUARD: &str = "if ($node === null) {\n    return $result->missing($id);\n}\n";
+
+#[test]
+fn removable_subtracts_what_a_merge_leaves_behind() {
+    let class = "$all = new class {\n    function id() { return 1; }\n};\n";
+    let closure = "$all = array_map(function ($item) {\n    return $item->id;\n}, $seen);\n";
+    for (name, passage, removable) in [
+        (
+            "plain",
+            format!(
+                "{LOOKUP}$node->save();\n$tree->flush($id, 1);\n$owner->ping();\n$seen->log($node, $id);\n"
+            ),
+            9,
+        ),
+        (
+            "early-return",
+            format!("{LOOKUP}{GUARD}$node->save();\n"),
+            0,
+        ),
+        (
+            "guard-last",
+            format!("$node = $tree->find($id);\n{GUARD}"),
+            0,
+        ),
+        (
+            "ends-in-return",
+            format!("{LOOKUP}{GUARD}return $node;\n"),
+            9,
+        ),
+        (
+            "closure-return",
+            format!("{LOOKUP}{closure}$node->save();\n"),
+            9,
+        ),
+        (
+            "method-return",
+            format!("{LOOKUP}{class}$node->save();\n"),
+            9,
+        ),
+    ] {
+        let dir = passage_project(name, &passage);
+        let report: Value =
+            serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        let group = groups_listing(&report, &["A.php", "B.php", "C.php"])
+            .into_iter()
+            .find(|group| group["lines"] == passage.lines().count())
+            .unwrap_or_else(|| panic!("{name}: {report}"));
+        assert_eq!(group["removable"], removable, "{name}: {group}");
+    }
+}
+
+#[test]
+fn loose_function_matches_count_for_less_than_exact_ones() {
+    let report = scan_json(&[]);
+    let loose = groups_with(
+        &report,
+        "functions",
+        &["pairs/Ledger.php", "pairs/Drifted.php"],
+    );
+    assert_eq!(loose[0]["removable"], 6, "{}", loose[0]);
+    let dir = temp_dir("exact-functions");
+    for class in ["A", "B"] {
+        let body: String = OPERATORS.iter().map(|o| repeated(o, 3)).collect();
+        write(&dir, &format!("{class}.php"), &function_file(class, &body));
+    }
+    let report: Value = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    let exact = &report["groups"][0];
+    assert_eq!(exact["kind"], "functions");
+    assert_eq!(exact["removable"], exact["lines"]);
+}
+
+#[test]
+fn groups_that_save_nothing_are_counted_and_listed_only_with_all() {
+    let dir = passage_project(
+        "nothing",
+        &format!("$node = $tree->find($id);\n{GUARD}$node->save();\n"),
+    );
+    let short = text(&run_in(&["scan"], &dir));
+    let full = text(&run_in(&["scan", "--all"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(!short.contains("A.php"), "{short}");
+    assert!(short.contains("1 more group saves no lines"), "{short}");
+    assert!(full.contains("A.php"), "{full}");
+    assert!(!full.contains("saves no lines"), "{full}");
+}
+
+#[test]
+fn compare_refuses_reports_from_different_versions() {
+    let dir = temp_dir("versions");
+    let report = scan_json(&[]);
+    let mut other = report.clone();
+    other["version"] = "0.0.1".into();
+    let mut unversioned = report.clone();
+    unversioned.as_object_mut().unwrap().remove("version");
+    write(&dir, "now.json", &report.to_string());
+    write(&dir, "other.json", &other.to_string());
+    write(&dir, "unversioned.json", &unversioned.to_string());
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    for old in ["other.json", "unversioned.json"] {
+        let output = run(&["compare", &path(old), &path("now.json")]);
+        assert_eq!(output.status.code(), Some(2), "{old}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("different versions"), "{stderr}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn hidden_groups_leave_no_gap_in_the_numbers() {
+    let dir = passage_project(
+        "numbers",
+        &format!("$node = $tree->find($id);\n{GUARD}$node->save();\n"),
+    );
+    let body: String = OPERATORS.iter().map(|o| repeated(o, 2)).collect();
+    let extra: String = (0..30)
+        .map(|n| format!("if ($id > {n}) {{ $tree->log($node); }}\n"))
+        .collect();
+    write(&dir, "Short.php", &function_file("Short", &body));
+    write(
+        &dir,
+        "Long.php",
+        &function_file("Long", &format!("{body}{extra}")),
+    );
+    let out = text(&run_in(&["scan", "--level", "related"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(
+        out.contains("more group saves no lines") && out.contains("] related"),
+        "{out}"
+    );
+    let numbers: Vec<&str> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix('[')?.split(']').next())
+        .collect();
+    let expected: Vec<String> = (1..=numbers.len()).map(|n| n.to_string()).collect();
+    assert_eq!(numbers, expected, "{out}");
+}
+
+#[test]
+fn the_next_level_count_matches_what_all_would_list() {
+    let dir = temp_dir("next-level");
+    for (class, extra) in [("A", ""), ("B", " $quantity->save();")] {
+        let body: String = OPERATORS
+            .iter()
+            .map(|o| repeated(o, 1).trim().to_string())
+            .collect();
+        write(
+            &dir,
+            &format!("{class}.php"),
+            &function_file(class, &format!("{body}{extra}")),
+        );
+    }
+    let exact = text(&run_in(&["scan", "--all", "--level", "exact"], &dir));
+    let similar: Value = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(similar["groups"][0]["removable"], 0, "{similar}");
+    assert!(
+        exact.contains("1 more groups with --level similar"),
+        "{exact}"
+    );
+}
