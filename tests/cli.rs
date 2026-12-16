@@ -1615,10 +1615,9 @@ fn different_icons_are_not_copies() {
 fn templates_do_not_change_how_scripts_match() {
     let evidence = |markup: &str| {
         let dir = temp_dir("weights");
-        for file in ["a", "b"] {
-            let source = vue(USE_QUEUE).replace("<template>\n", &format!("<template>\n{markup}"));
-            write(&dir, &format!("{file}.vue"), &source);
-        }
+        write(&dir, "a.ts", USE_QUEUE);
+        write(&dir, "b.ts", USE_QUEUE);
+        write(&dir, "c.vue", &format!("<template>\n{markup}</template>\n"));
         let dir_report = scan_dir(&dir, &["--level", "related"]);
         std::fs::remove_dir_all(dir).unwrap();
         let group = dir_report["groups"]
@@ -1750,4 +1749,133 @@ fn slots_are_not_offered_as_components_but_their_contents_are() {
             .collect::<Vec<_>>()
     };
     assert_eq!(names(&slots), [r#""elements" "<div>""#]);
+}
+
+#[test]
+fn using_a_component_again_is_not_a_copy_but_repeating_a_plain_element_is() {
+    let found = |tag: &str| {
+        let attributes: String = (0..9).map(|n| format!("  data-{n}=\"{n}\"\n")).collect();
+        let used = format!("<{tag}\n{attributes}/>\n");
+        let dir = pages(
+            "single-use",
+            &["a.vue", "b.vue", "c.vue"]
+                .map(|page| (page, format!("<{}>\n{used}</{}>\n", &page[..1], &page[..1]))),
+        );
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        report["groups"].as_array().unwrap().len()
+    };
+    assert_eq!(["DetailsFields", "details-fields"].map(found), [0, 0]);
+    assert_eq!(found("input"), 1);
+}
+
+const GO_TO: &str = "function goTo(url: string | null) {
+  if (!url) {
+    return;
+  }
+  loading.value = true;
+  track('page', { url, from: window.location.href });
+  router.get(url, {}, { preserveScroll: true, preserveState: true });
+}
+";
+
+fn paged(name: &str) -> String {
+    let arguments = vec!["1"; name.len()].join(", ");
+    let script = format!("load({arguments});\n{GO_TO}");
+    template(&PAGER.replace("rows", name)).replace("</script>", &format!("{script}</script>"))
+}
+
+#[test]
+fn a_component_copied_in_template_and_script_is_one_finding() {
+    let dir = temp_dir("components");
+    for name in ["posts", "topics", "players", "messages"] {
+        write(&dir, &format!("{name}.vue"), &paged(name));
+    }
+    let report = scan_dir(&dir, &[]);
+    let out = text(&run_in(&["scan"], &dir));
+    write(&dir, "script-only.ts", GO_TO);
+    let apart = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let groups = report["groups"].as_array().unwrap();
+    let kinds = |groups: &[Value]| -> Vec<String> {
+        let kind = |group: &Value| group["kind"].as_str().unwrap().to_string();
+        groups.iter().map(kind).collect()
+    };
+    assert_eq!(kinds(groups), ["components"], "{report}");
+    assert_eq!(groups[0]["members"].as_array().unwrap().len(), 8);
+    assert!(out.contains("[1] components x4, 19 lines each"), "{out}");
+    assert!(
+        out.contains("  messages.vue:4-11 goTo, 15-25 <div>\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("template differs: messages|players|posts|topics, script identical"),
+        "{out}"
+    );
+    let mut separate = kinds(apart["groups"].as_array().unwrap());
+    separate.sort();
+    assert_eq!(separate, ["elements", "functions"], "{apart}");
+}
+
+#[test]
+fn markup_savings_charge_for_a_component_its_props_and_every_use() {
+    let rows = |read: &str| -> String {
+        (0..20)
+            .map(|n| format!("  <li class=\"row\" title=\"Row {n}\"><b {read}>{n}</b></li>\n"))
+            .collect()
+    };
+    let list = |name: &str, read: &str| {
+        format!(
+            "<ul class=\"list\" title=\"{name}\">\n{}</ul>\n",
+            rows(read)
+        )
+    };
+    let script =
+        |line: &str, page: &str| format!("<script setup>\n{line}\nload{page}();\n</script>\n");
+    let lines = 22 + 22;
+    for (name, pages, removable) in [
+        // <template>, </template>, and an import and a tag in each of three files.
+        (
+            "no state",
+            ["", "", ""].map(|_| (list("L", "hidden"), "")),
+            lines - 2 - 3 - 3,
+        ),
+        // A script, defineProps and one prop on top.
+        (
+            "one name used ten times",
+            ["posts", "topics", "players"]
+                .map(|page| (list("L", &format!(":key=\"{page}.id\"")), "")),
+            lines - 8 - 3 - 3,
+        ),
+        (
+            "the same state read ten times",
+            ["", "", ""].map(|_| (list("L", ":key=\"page.id\" @click=\"page.go('x')\""), "")),
+            lines - 8 - 3 - 3,
+        ),
+        (
+            "three props need a tag over several lines",
+            ["A", "B", "C"]
+                .map(|page| (list(page, ":key=\"page.id\" @click=\"go(id => id)\""), "")),
+            lines - 10 - 3 - 3 * 5,
+        ),
+        (
+            "an import that moves out with the markup",
+            ["", "", ""].map(|_| (list("L", ":key=\"fa\""), "import { fa } from 'icons';")),
+            lines - 2 - 3 - 3 + 2,
+        ),
+    ] {
+        let dir = temp_dir("markup-cost");
+        for (page, (markup, line)) in ["A", "B", "C"].iter().zip(&pages) {
+            let script = script(line, page);
+            let source = format!("<template>\n<{page}>\n{markup}</{page}>\n</template>\n{script}");
+            write(&dir, &format!("{page}.vue"), &source);
+        }
+        let report = scan_dir(&dir, &["--level", "exact"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            report["groups"][0]["removable"], removable,
+            "{name}: {report}"
+        );
+    }
 }

@@ -224,9 +224,19 @@ fn ranked_groups(mut groups: Vec<Group>, markup: &mut Markup) -> Vec<Group> {
 }
 
 fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> {
-    let (related, mut groups): (Vec<Group>, Vec<Group>) = matchers
-        .iter()
-        .flat_map(|matcher| matcher.function_groups(level))
+    let found: Vec<Vec<Group>> = std::thread::scope(|scope| {
+        let halves: Vec<_> = matchers
+            .iter()
+            .map(|matcher| scope.spawn(move || matcher.function_groups(level)))
+            .collect();
+        halves
+            .into_iter()
+            .map(|half| half.join().expect("matching does not panic"))
+            .collect()
+    });
+    let (related, mut groups): (Vec<Group>, Vec<Group>) = found
+        .into_iter()
+        .flatten()
         .partition(|g| g.tier == Tier::Related);
     groups.extend(passages(corpus));
     groups.extend(related);
@@ -270,6 +280,8 @@ fn scan(
     let mut build = |level| {
         let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut markup);
         report::drop_repeated(&mut groups);
+        let mut groups = component::combine(groups);
+        report::rank(&mut groups);
         if let Some(only) = &only {
             groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
         }

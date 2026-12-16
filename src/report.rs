@@ -1,6 +1,6 @@
 use crate::component::Markup;
 use crate::language::{self, Language};
-use crate::matching::{Group, Member, Tier};
+use crate::matching::{Group, Kind, Member, Tier};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -64,6 +64,18 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
 }
 
 pub fn describe(group: &mut Group, root: &Path, languages: &[Language], markup: &mut Markup) {
+    if group.kind == Kind::Components {
+        for part in &mut group.parts {
+            describe(part, root, languages, markup);
+        }
+        let half = |name, is_markup| {
+            let largest = group.parts.iter().find(|p| p.kind.is_markup() == is_markup);
+            let differs = largest.map_or("", |part| part.differs.as_str());
+            format!("{name} {}", differs)
+        };
+        group.differs = format!("{}, {}", half("template", true), half("script", false));
+        return;
+    }
     group.differs = if group.similarity < 1.0 {
         "structure differs".to_string()
     } else if group.kind.is_markup() {
@@ -82,7 +94,7 @@ fn differences(group: &Group, root: &Path, languages: &[Language]) -> Vec<Vec<St
             language::for_path(languages, Path::new(&member.path))
                 .filter(|language| !language.markup)
                 .flat_map(|language| crate::unit::leaves(language, &source, member.bytes))
-                .map(|leaf| leaf.1)
+                .map(|leaf| leaf.text)
                 .collect()
         })
         .collect();
@@ -136,14 +148,38 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
     let mut out = format!(
         "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}\n",
         group.kind.name(),
-        group.members.len(),
+        match group.kind {
+            Kind::Components => group.files().len(),
+            _ => group.members.len(),
+        },
         group.lines,
         group.removable,
         group.similarity,
         group.differs,
     );
-    member_lines(&mut out, &group.members.iter().collect::<Vec<_>>(), cap);
+    match group.kind {
+        Kind::Components => component_lines(&mut out, &group.members, cap),
+        _ => member_lines(&mut out, &group.members.iter().collect::<Vec<_>>(), cap),
+    }
     out
+}
+
+fn component_lines(out: &mut String, members: &[Member], cap: usize) {
+    let files: Vec<&[Member]> = members.chunk_by(|a, b| a.path == b.path).collect();
+    for file in files.iter().take(cap) {
+        let spans: Vec<String> = file
+            .iter()
+            .map(|m| {
+                format!("{}-{} {}", m.start, m.end, m.name)
+                    .trim_end()
+                    .to_string()
+            })
+            .collect();
+        writeln!(out, "  {}:{}", file[0].path, spans.join(", ")).expect("writing to a String");
+    }
+    if files.len() > cap {
+        writeln!(out, "  +{} more", files.len() - cap).expect("writing to a String");
+    }
 }
 
 pub fn member_lines(out: &mut String, members: &[&Member], cap: usize) {

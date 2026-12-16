@@ -25,6 +25,7 @@ pub struct Statement {
     pub bytes: (usize, usize),
     pub tokens: usize,
     pub returns: Returns,
+    pub only_uses_component: bool,
     pub shape: u64,
     pub names: u64,
 }
@@ -144,6 +145,19 @@ fn tag<'a>(language: &Language, node: Node, source: &'a [u8]) -> Option<Cow<'a, 
     Some(Cow::Owned(format!("<{name}>")))
 }
 
+/// A tag with nothing inside it for a component that already exists has nothing left to extract.
+fn only_uses_component(language: &Language, node: Node, source: &[u8]) -> bool {
+    let name = node
+        .child(0)
+        .filter(|header| language.headers.contains(&header.kind()))
+        .and_then(|header| header.named_child(0))
+        .map(|name| text(name, source));
+    let is_component = |name: &str| name.contains(|c: char| c == '-' || c.is_uppercase());
+    language.markup
+        && name.is_some_and(|name| is_component(&name))
+        && statements(language, node).is_empty()
+}
+
 /// A slot only works directly inside the component it fills, so it cannot be moved into another.
 fn is_slot(language: &Language, node: Node, source: &[u8]) -> bool {
     let Some(header) = node.child(0).filter(|_| !language.slots.is_empty()) else {
@@ -211,6 +225,7 @@ fn block(
                 bytes: (statement.start_byte(), statement.end_byte()),
                 tokens: tokens.shape.len(),
                 returns: returns(language, statement, tokens.returns),
+                only_uses_component: only_uses_component(language, statement, source),
                 shape: fold(0, tokens.shape),
                 names: fold(0, tokens.names),
             }
@@ -342,7 +357,13 @@ fn walk(
     out.returns = returned || (out.returns && !own_returns);
 }
 
-pub fn leaves(language: &Language, source: &[u8], bytes: (usize, usize)) -> Vec<(usize, String)> {
+pub struct Leaf {
+    pub start: usize,
+    pub fixed: bool,
+    pub text: String,
+}
+
+pub fn leaves(language: &Language, source: &[u8], bytes: (usize, usize)) -> Vec<Leaf> {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar)
@@ -369,7 +390,7 @@ fn collect_leaves(
     source: &[u8],
     bytes: (usize, usize),
     skip: Option<Node>,
-    found: &mut Vec<(usize, String)>,
+    found: &mut Vec<Leaf>,
 ) {
     if node.end_byte() <= bytes.0
         || node.start_byte() >= bytes.1
@@ -388,7 +409,11 @@ fn collect_leaves(
             }
             false => value.into_owned(),
         };
-        found.push((node.start_byte(), value));
+        found.push(Leaf {
+            start: node.start_byte(),
+            fixed: language.fixed.contains(&node.kind()),
+            text: value,
+        });
         return;
     }
     let skip = if language.functions.contains(&node.kind()) {

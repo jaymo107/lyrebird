@@ -1,6 +1,6 @@
 use crate::unit::{Block, Function, Returns, Statement, fold};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const RUN_LENGTHS: [usize; 2] = [8, 5];
 const MIN_EVIDENCE_RUNS: f64 = 20.0;
@@ -26,6 +26,7 @@ pub enum Kind {
     Statements,
     Elements,
     Siblings,
+    Components,
 }
 
 impl Kind {
@@ -35,6 +36,7 @@ impl Kind {
             Kind::Statements => "statements",
             Kind::Elements => "elements",
             Kind::Siblings => "siblings",
+            Kind::Components => "components",
         }
     }
 
@@ -96,11 +98,18 @@ pub struct Group {
     #[serde(default)]
     pub differs: String,
     pub members: Vec<Member>,
+    /// The template and script groups a component was put together from.
+    #[serde(skip)]
+    pub parts: Vec<Group>,
 }
 
 impl Group {
     pub fn worth_listing(&self) -> bool {
         self.tier == Tier::Related || self.removable > 0
+    }
+
+    pub fn files(&self) -> BTreeSet<&str> {
+        self.members.iter().map(|m| m.path.as_str()).collect()
     }
 }
 
@@ -281,6 +290,11 @@ impl<'a> Matcher<'a> {
             return None;
         }
         let (pa, pb) = (&self.profiles[a], &self.profiles[b]);
+        let markup = self.kind.is_markup();
+        let at_best = |v: usize| pa.totals[v].min(pb.totals[v]) / pa.totals[v].max(pb.totals[v]);
+        if markup && at_best(0).max(at_best(1)) < RELATED {
+            return None;
+        }
         let names_only = pa.single_statement || pb.single_statement;
         let view = usize::from(names_only);
         let shared = [
@@ -300,7 +314,8 @@ impl<'a> Matcher<'a> {
         } else {
             jaccard(0).max(jaccard(1))
         };
-        let contained = if names_only {
+        // Every element is compared, so a copy inside a bigger element is matched directly.
+        let contained = if names_only || markup {
             0.0
         } else {
             shared[0] / pa.totals[0].min(pb.totals[0])
@@ -601,6 +616,7 @@ fn group(
         removable: shared.saturating_sub(remains),
         differs: String::new(),
         members,
+        parts: Vec::new(),
     }
 }
 
@@ -626,7 +642,7 @@ pub fn statement_groups(kind: Kind, blocks: &[Block], files: &[String]) -> Vec<G
                 shape = fold(shape, [statement.shape]);
                 names = fold(names, [statement.names]);
                 tokens += statement.tokens;
-                if tokens < SAME_NAMES_TOKENS {
+                if tokens < SAME_NAMES_TOKENS || (offset == 0 && statement.only_uses_component) {
                     continue;
                 }
                 let by_names = offset == 0 || tokens < SAME_SHAPE_TOKENS;
