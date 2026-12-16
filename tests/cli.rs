@@ -1596,6 +1596,78 @@ fn markup_that_is_not_plain_html_is_read_to_its_end() {
 }
 
 #[test]
+fn an_element_ends_at_its_own_closing_tag() {
+    let hold = |tag: &str, markup: &str| {
+        markup
+            .replace("<div", &format!("<{tag}"))
+            .replace("</div", &format!("</{tag}"))
+    };
+    for (tag, inside) in [
+        ("Link", ""),
+        ("p", "  <section>In</section>\n"),
+        ("q-card", "  {{ open ? '</q-card>' : '' }}\n"),
+        ("q-card", "  {{ a <b }}\n  1 <2\n"),
+    ] {
+        let block = hold(tag, PAGER).replace("  <span", &format!("{inside}  <span"));
+        let dir = pages(
+            "own-closing-tag",
+            &[
+                ("a.vue", block.clone()),
+                ("b.vue", format!("<h1>B</h1>\n{block}")),
+            ],
+        );
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        let end = 16 + inside.lines().count();
+        assert_eq!(
+            spans(&report),
+            [[
+                format!("a.vue:6-{end} <{tag}>"),
+                format!("b.vue:7-{} <{tag}>", end + 1)
+            ]],
+            "{inside}"
+        );
+    }
+}
+
+#[test]
+fn punctuation_in_text_is_only_text() {
+    for text in ["Terms & conditions", "1 < 2", "a <- b", "{{ a && b < c }}"] {
+        let dir = pages(
+            "punctuation",
+            &[
+                ("a.vue", PAGER.replace("Next", "More")),
+                (
+                    "b.vue",
+                    format!("<h1>B</h1>\n{}", PAGER.replace("Next", text)),
+                ),
+            ],
+        );
+        let report = scan_dir(&dir, &["--level", "exact"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            spans(&report),
+            [["a.vue:6-16 <div>", "b.vue:7-17 <div>"]],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_void_tag_does_not_hold_what_follows_it() {
+    let dir = pages(
+        "void-tag",
+        &[
+            ("a.vue", format!("<h1>A</h1>\n<hr>\n{PAGER}")),
+            ("b.vue", format!("<hr>\n{PAGER}<b :b=\"1\">B</b>\n")),
+        ],
+    );
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report["groups"][0]["kind"], "siblings", "{report}");
+}
+
+#[test]
 fn different_icons_are_not_copies() {
     let icon = |name: &str| {
         let paths: String = (0..8)
@@ -1897,8 +1969,15 @@ fn wrapped_copies(markup: &[String]) -> Value {
 #[test]
 fn a_short_block_copied_often_saves_lines_and_a_few_lines_count_as_none() {
     let button = "<my-trigger>\n  <my-button\n    size=\"small\"\n    tone=\"muted\"\n  >\n    Actions\n  </my-button>\n</my-trigger>\n";
-    for (copies, lines) in [(2, 0), (12, 11 * 8 - 2 - 12 - 12)] {
-        let report = wrapped_copies(&vec![button.to_string(); copies]);
+    let on_one_line = button
+        .replace("\n    size", " size")
+        .replace("\n    tone", " tone")
+        .replace("\n  >", ">");
+    for (button, copies, lines) in [
+        (on_one_line, 3, 0),
+        (button.to_string(), 12, 11 * 8 - 2 - 12 - 12),
+    ] {
+        let report = wrapped_copies(&vec![button; copies]);
         assert_eq!(report["groups"][0]["removable"], lines, "{report}");
     }
 }
@@ -1927,6 +2006,25 @@ fn loose_markup_matches_count_for_less() {
         (28.0 * similarity).round() - cost,
         "{report}"
     );
+}
+
+#[test]
+fn common_tags_that_line_up_by_chance_save_nothing() {
+    let shared: String = (0..24)
+        .map(|n| format!("  <td class=\"cell\" title=\"Cell\"><b>{n}</b></td>\n"))
+        .collect();
+    let row = |page: &str| {
+        let own: String = (0..10)
+            .map(|n| format!("  <td class=\"cell\" :{page}{n}=\"1\" :{page}x{n}=\"2\" />\n"))
+            .collect();
+        format!("<tr>\n{shared}{own}</tr>\n")
+    };
+    let report = wrapped_copies(&[row("a"), row("b")]);
+    let group = &report["groups"][0];
+    let (wrapper, head, next, close) = (3.0, 1.0 + 24.0 * 6.0, 2.0, 1.0);
+    let share = (head + next) / (wrapper + head + 10.0 * 4.0 + close);
+    let repeated = 38.0 * share * group["similarity"].as_f64().unwrap();
+    assert_eq!(group["removable"], repeated.round() - 6.0, "{report}");
 }
 
 #[test]
