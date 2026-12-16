@@ -1879,3 +1879,78 @@ fn markup_savings_charge_for_a_component_its_props_and_every_use() {
         );
     }
 }
+
+fn wrapped_copies(markup: &[String]) -> Value {
+    let dir = temp_dir("wrapped-copies");
+    for (n, markup) in markup.iter().enumerate() {
+        let loads = vec!["1"; n + 1].join(", ");
+        let source = format!(
+            "<template>\n<page-{n} :p{n}=\"1\">\n{markup}</page-{n}>\n</template>\n<script setup>\nload({loads});\n</script>\n"
+        );
+        write(&dir, &format!("{n}.vue"), &source);
+    }
+    let report = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    report
+}
+
+#[test]
+fn a_short_block_copied_often_saves_lines_and_a_few_lines_count_as_none() {
+    let button = "<my-trigger>\n  <my-button\n    size=\"small\"\n    tone=\"muted\"\n  >\n    Actions\n  </my-button>\n</my-trigger>\n";
+    for (copies, lines) in [(2, 0), (12, 11 * 8 - 2 - 12 - 12)] {
+        let report = wrapped_copies(&vec![button.to_string(); copies]);
+        assert_eq!(report["groups"][0]["removable"], lines, "{report}");
+    }
+}
+
+#[test]
+fn loose_markup_matches_count_for_less() {
+    let cell = |n: usize| format!("  <td class=\"cell\" title=\"Cell\"><b>{n}</b></td>\n");
+    let row = |extra: &str| {
+        let cells: Vec<String> = (0..24).map(cell).collect();
+        format!(
+            "<tr>\n{}{extra}{}</tr>\n",
+            cells[..12].concat(),
+            cells[12..].concat()
+        )
+    };
+    let extra: String = (0..6)
+        .map(|n| format!("  <my-{n} :a{n}=\"1\" :b{n}=\"2\" :c{n}=\"3\" />\n"))
+        .collect();
+    let report = wrapped_copies(&[row(""), row(&extra)]);
+    let group = &report["groups"][0];
+    let similarity = group["similarity"].as_f64().unwrap();
+    let cost = 2.0 + 2.0 + 2.0;
+    assert!(similarity < 0.9, "{report}");
+    assert_eq!(
+        group["removable"],
+        (28.0 * similarity).round() - cost,
+        "{report}"
+    );
+}
+
+#[test]
+fn a_component_is_called_identical_only_when_all_of_it_is() {
+    let dir = temp_dir("partly-identical");
+    let last: String = (0..12)
+        .map(|n| format!("  <dd class=\"item\" title=\"T{n}\">{{{{ page.item{n} }}}}</dd>\n"))
+        .collect();
+    for name in ["posts", "topics", "players"] {
+        let alike = PAGER.replace("rows", "page").repeat(2);
+        let renamed = format!("<dl>\n{}</dl>\n", last.replace("page", name));
+        let source = paged(name).replace(
+            &PAGER.replace("rows", name),
+            &format!("{alike}<{name} />\n{renamed}"),
+        );
+        write(&dir, &format!("{name}.vue"), &source);
+    }
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let group = &report["groups"][0];
+    assert_eq!(group["kind"], "components", "{report}");
+    let differs = group["differs"].as_str().unwrap();
+    assert!(
+        differs.starts_with("template differs: players|posts|topics"),
+        "{report}"
+    );
+}

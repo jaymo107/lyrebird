@@ -10,6 +10,8 @@ const FILE_LINES: usize = 5;
 const PROPS_LINES: usize = 2;
 const IMPORT_LINES: usize = 1;
 const PROPS_ON_ONE_LINE: usize = 2;
+// Of 25 listed groups below this, read by hand in eight projects, none was worth merging.
+const LEAST_SAVING: usize = 5;
 const SHORTEST_STRETCH: usize = 8;
 const ALIGNED_AT_MOST: usize = 4_000_000;
 
@@ -114,7 +116,8 @@ impl<'a> Markup<'a> {
         let repeated: f64 = (0..members.len())
             .filter(|&at| at != longest)
             .map(|at| {
-                let shared = in_stretches(&aligned[at]) as f64 / copies[at].len().max(1) as f64;
+                let shared = in_stretches(&aligned[at], copies[at].len()) as f64
+                    / copies[at].len().max(1) as f64;
                 lines(&members[at]) as f64 * shared
             })
             .sum();
@@ -140,7 +143,9 @@ impl<'a> Markup<'a> {
         };
         let cost = component + files * IMPORT_LINES + copies.len() * tag;
         let moved = reads.own_imports * (files - 1);
-        group.removable = (repeated.round() as usize + moved).saturating_sub(cost);
+        let repeated = (repeated * group.similarity).round() as usize;
+        let saving = (repeated + moved).saturating_sub(cost);
+        group.removable = if saving < LEAST_SAVING { 0 } else { saving };
     }
 }
 
@@ -188,11 +193,11 @@ fn component(parts: Vec<Group>) -> Group {
 }
 
 /// Common tags line up by chance, so only stretches of neighbours count as shared.
-fn in_stretches(pairs: &[(usize, usize)]) -> usize {
+fn in_stretches(pairs: &[(usize, usize)], parts: usize) -> usize {
     pairs
         .chunk_by(|a, b| a.0 + 1 == b.0 && a.1 + 1 == b.1)
         .map(<[_]>::len)
-        .filter(|length| *length >= SHORTEST_STRETCH)
+        .filter(|length| *length >= SHORTEST_STRETCH.min(parts))
         .sum()
 }
 

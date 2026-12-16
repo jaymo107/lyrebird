@@ -69,9 +69,13 @@ pub fn describe(group: &mut Group, root: &Path, languages: &[Language], markup: 
             describe(part, root, languages, markup);
         }
         let half = |name, is_markup| {
-            let largest = group.parts.iter().find(|p| p.kind.is_markup() == is_markup);
-            let differs = largest.map_or("", |part| part.differs.as_str());
-            format!("{name} {}", differs)
+            let mut parts = group
+                .parts
+                .iter()
+                .filter(|p| p.kind.is_markup() == is_markup);
+            let largest = parts.clone().next().map_or("", |part| &part.differs);
+            let changed = parts.find(|part| part.differs != "identical");
+            format!("{name} {}", changed.map_or(largest, |part| &part.differs))
         };
         group.differs = format!("{}, {}", half("template", true), half("script", false));
         return;
