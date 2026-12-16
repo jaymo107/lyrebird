@@ -12,6 +12,8 @@ pub struct Language {
     pub literals: &'static [&'static str],
     pub names: &'static [&'static str],
     pub ignored: &'static [&'static str],
+    pub returns: &'static [&'static str],
+    pub closures: &'static [&'static str],
 }
 
 fn php() -> Language {
@@ -40,6 +42,8 @@ fn php() -> Language {
             "text",
             "php_end_tag",
         ],
+        returns: &["return_statement"],
+        closures: &["anonymous_function"],
     }
 }
 

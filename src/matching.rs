@@ -1,4 +1,4 @@
-use crate::unit::{Block, Function, fold};
+use crate::unit::{Block, Function, Returns, Statement, fold};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -14,6 +14,10 @@ const SAME_NAMES_COPIES: usize = 3;
 const SAME_SHAPE_TOKENS: usize = 50;
 const SAME_SHAPE_COPIES: usize = 2;
 const LONGEST_RUN: usize = 10;
+const NEW_FUNCTION_LINES: usize = 4;
+const CALL_LINES: usize = 1;
+const CHECKED_CALL_LINES: usize = 5;
+const FUNCTION_REMAINS_LINES: usize = 3;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -69,6 +73,12 @@ pub struct Group {
     #[serde(default)]
     pub differs: String,
     pub members: Vec<Member>,
+}
+
+impl Group {
+    pub fn worth_listing(&self) -> bool {
+        self.tier == Tier::Related || self.removable > 0
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -516,24 +526,44 @@ impl<'a> Matcher<'a> {
             .collect();
         let similarity = pairs.iter().fold(1.0, |low: f64, edge| low.min(edge.0));
         let evidence = pairs.iter().fold(f64::MAX, |low, edge| low.min(edge.1));
-        group(Kind::Functions, tier, similarity, evidence, members)
+        let remains = if similarity < 1.0 {
+            members.len() * FUNCTION_REMAINS_LINES
+        } else {
+            0
+        };
+        group(
+            Kind::Functions,
+            tier,
+            similarity,
+            evidence,
+            remains,
+            members,
+        )
     }
 }
 
 type Edge = (f64, f64);
 type Edges = Vec<HashMap<usize, Edge>>;
 
-fn group(kind: Kind, tier: Tier, similarity: f64, evidence: f64, members: Vec<Member>) -> Group {
+fn group(
+    kind: Kind,
+    tier: Tier,
+    similarity: f64,
+    evidence: f64,
+    remains: usize,
+    members: Vec<Member>,
+) -> Group {
     let lengths: Vec<usize> = members.iter().map(|m| m.end - m.start + 1).collect();
     let lines = *lengths.iter().max().expect("a group has members");
-    let removable = lengths.iter().sum::<usize>() - lines;
+    let repeated = lengths.iter().sum::<usize>() - lines;
+    let shared = (repeated as f64 * similarity).round() as usize;
     Group {
         kind,
         tier,
         evidence,
         similarity,
         lines,
-        removable,
+        removable: shared.saturating_sub(remains),
         differs: String::new(),
         members,
     }
@@ -583,6 +613,11 @@ pub fn statement_groups(blocks: &[Block], files: &[String]) -> Vec<Group> {
         .collect()
 }
 
+fn exits_early(run: &[Statement]) -> bool {
+    run.iter().any(|s| s.returns == Returns::Sometimes)
+        && run.iter().all(|s| s.returns != Returns::Always)
+}
+
 fn run_group(same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> {
     let tokens = same[0].tokens;
     let needed = if same[0].by_names && tokens < SAME_SHAPE_TOKENS {
@@ -612,5 +647,22 @@ fn run_group(same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> 
         .collect();
     members.sort_by(|a, b| (&a.path, a.bytes).cmp(&(&b.path, b.bytes)));
     members.dedup_by(|next, kept| next.path == kept.path && next.bytes.0 < kept.bytes.1);
-    (members.len() >= needed).then(|| group(Kind::Statements, Tier::Exact, 1.0, f64::MAX, members))
+    if members.len() < needed {
+        return None;
+    }
+    let first = &same[0];
+    let run = &blocks[first.block].statements[first.first..first.first + first.length];
+    let call = if exits_early(run) {
+        CHECKED_CALL_LINES
+    } else {
+        CALL_LINES
+    };
+    Some(group(
+        Kind::Statements,
+        Tier::Exact,
+        1.0,
+        f64::MAX,
+        NEW_FUNCTION_LINES + members.len() * call,
+        members,
+    ))
 }

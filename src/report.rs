@@ -6,13 +6,16 @@ use std::fmt::Write;
 use std::path::Path;
 
 pub const MEMBER_CAP: usize = 8;
-const NOTE_RESERVE: usize = 170;
+const NOTE_RESERVE: usize = 240;
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DIFFERENCES_SHOWN: usize = 3;
 const VALUES_SHOWN: usize = 4;
 const VALUE_WIDTH: usize = 24;
 
 #[derive(Serialize, Deserialize)]
 pub struct Report {
+    #[serde(default)]
+    pub version: String,
     pub root: String,
     pub level: Tier,
     pub files: usize,
@@ -23,9 +26,10 @@ pub struct Report {
 pub fn rank(groups: &mut [Group]) {
     groups.sort_by(|a, b| {
         let weaker = |g: &Group| g.tier == Tier::Related;
+        let size = |g: &Group| (g.removable, g.members.len(), g.lines);
         weaker(a).cmp(&weaker(b)).then_with(|| match weaker(a) {
             true => b.evidence.total_cmp(&a.evidence),
-            false => (b.removable, b.members.len()).cmp(&(a.removable, a.members.len())),
+            false => size(b).cmp(&size(a)),
         })
     });
 }
@@ -162,13 +166,22 @@ pub fn text(
 ) -> String {
     let removable: usize = report.groups.iter().map(|group| group.removable).sum();
     let mut out = format!(
-        "# lyrebird scan {}: {} functions, {} groups, ~{removable} removable lines\n",
+        "# lyrebird {VERSION} scan {}: {} functions, {} groups, ~{removable} removable lines\n",
         report.root,
         report.functions,
         report.groups.len()
     );
-    let mut shown = 0;
+    let mut left: Vec<usize> = Vec::new();
+    let mut saving_nothing = 0;
     for (index, group) in report.groups.iter_mut().enumerate() {
+        if budget.is_some() && !group.worth_listing() {
+            saving_nothing += 1;
+            continue;
+        }
+        if !left.is_empty() {
+            left.push(group.removable);
+            continue;
+        }
         describe(group, root, languages);
         let mut entry = block(
             index + 1,
@@ -183,20 +196,27 @@ pub fn text(
             entry = format!("# related: weaker matches, ordered by shared evidence\n{entry}");
         }
         if budget.is_some_and(|limit| out.len() + entry.len() + NOTE_RESERVE > limit) {
-            break;
+            left.push(group.removable);
+            continue;
         }
         out.push_str(&entry);
-        shown += 1;
     }
-    let left = &report.groups[shown..];
     if !left.is_empty() {
-        let lines: usize = left.iter().map(|group| group.removable).sum();
+        let lines: usize = left.iter().sum();
         writeln!(
             out,
             "# omitted {} groups (~{lines} removable lines); use --all or a larger --budget",
             left.len()
         )
         .expect("writing to a String");
+    }
+    if saving_nothing > 0 {
+        let groups = match saving_nothing {
+            1 => "group saves",
+            _ => "groups save",
+        };
+        writeln!(out, "{saving_nothing} more {groups} no lines; see --all")
+            .expect("writing to a String");
     }
     if let Some((next, count)) = more.filter(|m| m.1 > 0) {
         writeln!(out, "{count} more groups with --level {}", next.name())
@@ -206,6 +226,17 @@ pub fn text(
 }
 
 pub fn compare(before: &Report, after: &Report) -> Result<String, String> {
+    if before.version != after.version {
+        let name = |report: &Report| match report.version.is_empty() {
+            true => "unknown".to_string(),
+            false => report.version.clone(),
+        };
+        return Err(format!(
+            "reports were made by different versions ({} and {}), which count lines differently",
+            name(before),
+            name(after)
+        ));
+    }
     if before.level != after.level {
         return Err(format!(
             "reports were made at different levels ({} and {})",

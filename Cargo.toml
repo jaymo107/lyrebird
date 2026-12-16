@@ -1,6 +1,6 @@
 [package]
 name = "lyrebird-code"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Finds similar and duplicated code, so you or an AI agent can refactor it"
 license = "MIT"

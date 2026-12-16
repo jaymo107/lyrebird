@@ -33,17 +33,20 @@ lyrebird scan app
 ```
 
 ```
-[1] statements x3, 15 lines each, ~30 removable, sim 1.00, differs: $subtotal|$sum; $discount|$rebate; $lines|$rows
+[1] statements x3, 15 lines each, ~23 removable, sim 1.00, differs: $subtotal|$sum; $discount|$rebate; $lines|$rows
   pairs/Bigger.php:19-33 importAndTotal
   pairs/Invoice.php:9-23 calculateTotals
   pairs/RenamedValues.php:9-23 calculateTotals
-[2] functions x3, 13 lines each, ~24 removable, sim 0.62, structure differs
+[2] functions x2, 15 lines each, ~15 removable, sim 1.00, differs: Consignment|Shipment; $consignment|$shipment; getWeight|mass
+  pairs/Parcel.php:7-21 priceFor
+  pairs/RenamedSymbols.php:7-21 costOf
+[3] functions x3, 13 lines each, ~6 removable, sim 0.62, structure differs
   pairs/Drifted.php:7-18 summarise
   pairs/ExtraLine.php:7-19 summarise
   pairs/Ledger.php:7-18 summarise
 ```
 
-Groups are ranked by roughly how many lines you could remove. `functions` are whole functions that match; `statements` are matching passages inside functions.
+Groups are ranked by roughly how many lines a merge would save, after the new function and its calls are added back. Loose matches count for less. Groups that would save nothing are only counted; `--all` lists them. `functions` are whole functions that match; `statements` are matching passages inside functions.
 
 | Option | What it does |
 |---|---|
@@ -88,6 +91,8 @@ lyrebird scan app --json > after.json
 lyrebird compare before.json after.json
 ```
 
+Both reports must come from the same version of Lyrebird (`lyrebird --version`) and the same level.
+
 ### Levels
 
 Start strict, then loosen when you run out of useful results.
@@ -121,17 +126,17 @@ Default settings, application code only, on a laptop:
 
 | Project | Functions | Lines | Groups found | Scan time |
 |---|---:|---:|---:|---:|
-| BookStack | 2,088 | 45,967 | 162 | 0.1s |
-| Koel | 2,623 | 49,231 | 141 | 0.2s |
-| Pixelfed | 4,599 | 137,583 | 752 | 0.8s |
-| Firefly III | 4,876 | 165,028 | 1,133 | 0.6s |
-| Snipe-IT | 6,153 | 188,568 | 1,013 | 0.9s |
-| Nextcloud apps | 9,206 | 249,555 | 995 | 0.9s |
-| Monica | 9,757 | 204,840 | 936 | 0.7s |
-| Laravel framework | 13,399 | 276,467 | 676 | 0.6s |
-| Magento 2 | 40,866 | 1,170,947 | 3,327 | 2.3s |
+| BookStack | 2,088 | 45,967 | 167 | 0.1s |
+| Koel | 2,623 | 49,231 | 142 | 0.2s |
+| Pixelfed | 4,599 | 137,583 | 766 | 0.8s |
+| Firefly III | 4,876 | 165,028 | 1,174 | 0.6s |
+| Snipe-IT | 6,153 | 188,568 | 1,037 | 0.9s |
+| Nextcloud apps | 9,206 | 249,555 | 1,012 | 0.9s |
+| Monica | 9,757 | 204,840 | 958 | 0.7s |
+| Laravel framework | 13,399 | 276,467 | 692 | 0.6s |
+| Magento 2 | 40,866 | 1,170,947 | 3,370 | 2.3s |
 
-Whatever the size of the project, the default report stays under 8,000 characters, with the biggest groups first. A group is a place to look, not proof that the code should be merged.
+Whatever the size of the project, the default report stays under 8,000 characters, with the biggest savings first. A group is a place to look, not proof that the code should be merged.
 
 ### Missed copies
 
@@ -169,7 +174,7 @@ We read the code behind these three. They are suggestions and have not been appl
 
 ### Helping an AI agent
 
-We asked Claude Sonnet 5.5 for the 10 best refactors in BookStack, three times with Lyrebird and three times without. Averages:
+Measured with version 0.1.0, before groups were ranked by what a merge would save. We asked Claude Sonnet 5.5 for the 10 best refactors in BookStack, three times with Lyrebird and three times without. Averages:
 
 | | Without | With Lyrebird |
 |---|---:|---:|

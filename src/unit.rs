@@ -13,10 +13,18 @@ pub struct Function {
     pub single_statement: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Returns {
+    Never,
+    Sometimes,
+    Always,
+}
+
 pub struct Statement {
     pub lines: (usize, usize),
     pub bytes: (usize, usize),
     pub tokens: usize,
+    pub returns: Returns,
     pub shape: u64,
     pub names: u64,
 }
@@ -37,6 +45,7 @@ pub struct Parsed {
 struct Tokens {
     shape: Vec<u64>,
     names: Vec<u64>,
+    returns: bool,
 }
 
 fn hash(language: &Language, text: &str) -> u64 {
@@ -132,6 +141,7 @@ fn block(language: &Language, node: Node, source: &[u8], file: usize, function: 
                 lines: lines(statement),
                 bytes: (statement.start_byte(), statement.end_byte()),
                 tokens: tokens.shape.len(),
+                returns: returns(language, statement, tokens.returns),
                 shape: fold(0, tokens.shape),
                 names: fold(0, tokens.names),
             }
@@ -141,6 +151,16 @@ fn block(language: &Language, node: Node, source: &[u8], file: usize, function: 
         file,
         function: function.to_string(),
         statements,
+    }
+}
+
+fn returns(language: &Language, statement: Node, contains_return: bool) -> Returns {
+    if language.returns.contains(&statement.kind()) {
+        return Returns::Always;
+    }
+    match contains_return {
+        true => Returns::Sometimes,
+        false => Returns::Never,
     }
 }
 
@@ -199,10 +219,13 @@ fn walk(language: &Language, node: Node, source: &[u8], skip: Option<Node>, out:
     }
     out.shape.push(hash(language, kind));
     out.names.push(hash(language, kind));
+    let returned = out.returns || language.returns.contains(&kind);
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         walk(language, child, source, skip, out);
     }
+    let own_returns = language.functions.contains(&kind) || language.closures.contains(&kind);
+    out.returns = returned || (out.returns && !own_returns);
 }
 
 pub fn leaves(language: &Language, source: &[u8], bytes: (usize, usize)) -> Vec<String> {
