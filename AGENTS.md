@@ -21,6 +21,7 @@ All four checks must be clean before you finish: build, test, clippy, `cargo fmt
 - `language.rs`: the connector. Lists which syntax nodes are functions, blocks, variables, literals and names. Everything language-specific belongs here and nowhere else.
 - `unit.rs`: turns source into functions and blocks of statements, each as hashed tokens in two views: shape (names blanked) and names (kept).
 - `matching.rs`: weighs shared runs of tokens by rarity, decides exact / similar / related, and groups the results. Also finds repeated runs of statements.
+- `changed.rs`: `check --changed`. Reads the git diff, finds the functions you changed and which similar functions still have the old code.
 - `report.rs`: ranks groups, drops repeats, writes text and JSON, compares reports.
 
 Functions with the same shape are collapsed into one class before any comparing. That, plus an index of which classes contain each run, is what keeps large codebases fast. Never compare every function with every other.

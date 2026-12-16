@@ -1,5 +1,6 @@
 use crate::language::Language;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use tree_sitter::{Node, Parser};
 
 pub struct Function {
@@ -243,5 +244,48 @@ fn collect_leaves(
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         collect_leaves(language, child, source, bytes, skip, found);
+    }
+}
+
+pub type Signatures = BTreeMap<usize, Vec<u64>>;
+
+pub fn line_signatures(language: &Language, source: &[u8]) -> Signatures {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language.grammar)
+        .expect("grammar matches the tree-sitter version");
+    let mut found = Signatures::new();
+    if let Some(tree) = parser.parse(source, None) {
+        collect_signatures(language, tree.root_node(), source, &mut found);
+    }
+    found
+}
+
+fn collect_signatures(language: &Language, node: Node, source: &[u8], found: &mut Signatures) {
+    let kind = node.kind();
+    if language.ignored.contains(&kind) {
+        return;
+    }
+    let line = node.start_position().row + 1;
+    if let Some((label, keeps_text)) = leaf_label(language, node, source) {
+        let keeps_text = keeps_text || language.literals.contains(&kind);
+        let token = if keeps_text {
+            hash(language, &text(node, source))
+        } else {
+            hash(language, label)
+        };
+        found.entry(line).or_default().push(token);
+        return;
+    }
+    if node.child_count() == 0 {
+        let word = text(node, source);
+        if is_operator(kind) || word.starts_with(char::is_alphabetic) {
+            found.entry(line).or_default().push(hash(language, &word));
+        }
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect_signatures(language, child, source, found);
     }
 }

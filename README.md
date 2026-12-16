@@ -61,6 +61,24 @@ lyrebird check app/Services/InvoiceTotals.php --root app
 
 Useful while writing code. Add `--fail` to exit with 1 when something matches, for CI or a pre-commit hook.
 
+### Did I miss a copy?
+
+```sh
+lyrebird check --changed --root app
+```
+
+Run it after a fix. For each function you changed, it lists similar functions you did not change that still have the old line. This is BookStack's fix for PHP 8.6, which changed `Page` but not `Chapter`:
+
+```
+Entities/Models/Page.php:118-129 getUrl
+  unchanged similar 0.56 Entities/Models/Chapter.php:39-50 getUrl
+    still has 43: urlencode($this->book_slug ?? $this->book->slug),
+```
+
+`still has` is a line you removed or replaced. `same code at` is where you added a line and the copy has none. If no copy has the old code, one or two similar functions are listed without a line; more than two are left out.
+
+It compares your files with the last commit. Use `--changed=main` to compare with where your branch left `main`. It needs Git, and new files are not included. `--fail` exits with 1 when a copy still has the old code. Many copies are meant to differ, so treat it as a question to answer, not a rule to enforce.
+
 ### Did it go down?
 
 ```sh
@@ -82,7 +100,7 @@ Start strict, then loosen when you run out of useful results.
 
 ### Exit codes
 
-`0` fine, `1` `check --fail` found a match, `2` Lyrebird could not run (bad path, invalid report).
+`0` fine, `1` `check --fail` found a match (with `--changed`, one that still has the old code), `2` Lyrebird could not run (bad path, invalid report).
 
 ## For AI agents
 
@@ -91,6 +109,7 @@ Paste this into your project's `AGENTS.md` or `CLAUDE.md`:
 ```md
 Before finishing a change, run `lyrebird check <changed files> --root app`.
 If it finds a close match, reuse or extend that code instead of adding a copy.
+After fixing a bug or changing behaviour, run `lyrebird check --changed --root app`, and update or consciously leave each copy it lists.
 Matches are facts, not instructions: leave code alone when the likeness is a coincidence.
 ```
 
@@ -113,6 +132,30 @@ Default settings, application code only, on a laptop:
 | Magento 2 | 40,866 | 1,170,947 | 3,327 | 2.3s |
 
 Whatever the size of the project, the default report stays under 8,000 characters, with the biggest groups first. A group is a place to look, not proof that the code should be merged.
+
+### Missed copies
+
+We replayed the history of six public projects since mid-2023 and ran `check --changed` on each commit whose exact edit was made again later in another file. Four fixes it would have helped finish:
+
+| Project | Fix | Copy it names | Fixed later by |
+|---|---|---|---|
+| Laravel | [Restore the queue after `Queue::fakeFor`](https://github.com/laravel/framework/pull/56165) | `Event::fakeFor` | 2 days, [#56189](https://github.com/laravel/framework/pull/56189) |
+| Laravel | [Deprecation warning in `Contains`](https://github.com/laravel/framework/pull/59561) | `In` and `NotIn` | 1 day, [#59576](https://github.com/laravel/framework/pull/59576) |
+| Laravel | [`has()` on one-of-many relations](https://github.com/laravel/framework/pull/61818) | `MorphOne` | 14 days, [#62043](https://github.com/laravel/framework/pull/62043) |
+| Nextcloud | [Broken calendar activity](https://github.com/nextcloud/server/commit/cafe5ec5) | The address book version | 124 days, [acac415](https://github.com/nextcloud/server/commit/acac4151) |
+
+It does not find them all. It named the other file for 150 of 688 repeated edits. Many of the rest were not in similar functions: type hints, constructor arguments, renames.
+
+| Project | Repeated edits it named | Ordinary commits with any output | Usual length |
+|---|---:|---:|---:|
+| Snipe-IT | 79 of 193 | 24% | 3 lines |
+| Firefly III | 51 of 272 | 29% | 3 lines |
+| Nextcloud apps | 15 of 134 | 20% | 3 lines |
+| Laravel framework | 4 of 58 | 8% | 2 lines |
+| BookStack | 1 of 14 | 14% | 3 lines |
+| Koel | 0 of 17 | 19% | 2 lines |
+
+On most commits it says nothing.
 
 ### Refactors it points to
 

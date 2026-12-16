@@ -85,6 +85,18 @@ pub struct Match {
     pub evidence: f64,
 }
 
+impl Match {
+    pub fn label(&self) -> &'static str {
+        match (self.tier, self.relation) {
+            (Tier::Exact, _) => "exact",
+            (Tier::Similar, Relation::Similar) => "similar",
+            (Tier::Similar, Relation::Contained) => "contained",
+            (Tier::Related, Relation::Similar) => "related",
+            (Tier::Related, Relation::Contained) => "related-contained",
+        }
+    }
+}
+
 struct Profile {
     runs: [Vec<(usize, f64)>; 2],
     totals: [f64; 2],
@@ -318,6 +330,32 @@ impl<'a> Matcher<'a> {
             }
         }
         found
+    }
+
+    pub fn best_matches(&self, function: usize, level: Tier) -> Vec<(usize, Match)> {
+        let mut best: HashMap<usize, Match> = HashMap::new();
+        for (other, found) in self
+            .matches_of(function)
+            .into_iter()
+            .filter(|m| m.1.tier <= level)
+        {
+            best.entry(other)
+                .and_modify(|kept| {
+                    if found.score > kept.score {
+                        *kept = found
+                    }
+                })
+                .or_insert(found);
+        }
+        let mut ranked: Vec<_> = best.into_iter().collect();
+        ranked.sort_by(|a, b| {
+            a.1.tier
+                .partial_cmp(&b.1.tier)
+                .expect("tiers are ordered")
+                .then(b.1.score.total_cmp(&a.1.score))
+                .then(a.0.cmp(&b.0))
+        });
+        ranked
     }
 
     pub fn member(&self, function: usize) -> Member {

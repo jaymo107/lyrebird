@@ -30,6 +30,19 @@ Most misses at medium and heavy are small functions (under 60 tokens), which car
 
 **Agents need a way to page.** In a test, one agent tried three times to read past the first page of `scan` and could not.
 
+**`check --changed`.** Replay of real history since mid-2023. "Repeated edits" are the same edit made later to a file that already had the old code. "Strong" means the old line was found.
+
+| Project | Repeated edits named (strong) | Of 200 ordinary commits: any output (strong) |
+|---|---|---|
+| Snipe-IT | 79 of 193 (76) | 24% (13%) |
+| Firefly III | 51 of 272 (46) | 29% (11%) |
+| Nextcloud apps | 15 of 134 (12) | 20% (4%) |
+| Laravel framework | 4 of 58 (4) | 8% (2%) |
+| BookStack | 1 of 14 (1) | 14% (5%) |
+| Koel | 0 of 17 (0) | 19% (3%) |
+
+Showing every weak match instead of at most two raised Snipe-IT to 90 caught, but output to 32% of commits. Repeated edits include clean-ups as well as fixes, and many are not in similar functions, so the catch rate understates how it does on copied code.
+
 ## What the prototype taught
 
 1. **Near matching: overlapping token runs, not hashed subtrees.** Size-weighted subtree hashes found zero near matches in every app tried, because one edit changes every ancestor's hash. Runs of 5 tokens work.
@@ -47,9 +60,11 @@ One binary, used everywhere: by hand, by agents, on a cron, in CI.
 
     lyrebird scan [path] [--only app/Actions] [--budget 8000] [--all] [--json]   what is duplicated here?
     lyrebird check <file>... [--root .] [--fail]                                 is there already something like this?
+    lyrebird check --changed[=BASE] [--root .] [--fail]                          which copies did I not change?
     lyrebird compare before.json after.json                                      did it go down? (totals only)
 
 - `check` is the one agents run while writing code. `--fail` exits 1 when there is a match, for CI and hooks.
+- `check --changed` compares with the old contents of changed files, so a copy is still recognised after a big edit. A match is strong when it has every line the edit removed (names and values kept, variables blanked), or for a pure insertion the same two neighbouring lines. Comment, layout and variable-name edits are ignored. `--fail` only counts strong matches.
 - `scan` ranks by lines removable and stops at the budget (characters), then says how many groups were left out.
 
 Matching rules:
@@ -74,7 +89,7 @@ struct Language {            // a connector is data, not behaviour
 }
 ```
 
-    src/main.rs  language.rs  unit.rs  matching.rs  report.rs    tests/fixtures/php/
+    src/main.rs  language.rs  unit.rs  matching.rs  changed.rs  report.rs    tests/fixtures/php/
 
 Crates: tree-sitter, tree-sitter-php, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
 

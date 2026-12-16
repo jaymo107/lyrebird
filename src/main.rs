@@ -1,3 +1,4 @@
+mod changed;
 mod language;
 mod matching;
 mod report;
@@ -6,7 +7,7 @@ mod unit;
 use clap::Parser;
 use ignore::WalkBuilder;
 use language::Language;
-use matching::{Group, Match, Matcher, Member, Relation, Tier, statement_groups};
+use matching::{Group, Matcher, Member, Tier, statement_groups};
 use report::Report;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -48,8 +49,16 @@ enum Command {
     },
     /// Is there already something like this?
     Check {
-        #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// Which similar code did you not change? Compares with BASE (default HEAD)
+        #[arg(
+            long,
+            value_name = "BASE",
+            require_equals = true,
+            num_args = 0..=1,
+            default_missing_value = "HEAD"
+        )]
+        changed: Option<String>,
         #[arg(long, default_value = ".")]
         root: PathBuf,
         /// Exit 1 when anything matches
@@ -99,7 +108,12 @@ fn read(path: &Path) -> Vec<u8> {
     })
 }
 
-fn load(languages: &[Language], root: &Path, extra: &[PathBuf]) -> Corpus {
+fn load(
+    languages: &[Language],
+    root: &Path,
+    extra: &[PathBuf],
+    replacements: &HashMap<PathBuf, Vec<u8>>,
+) -> Corpus {
     let mut paths = discover(root, languages);
     for path in extra {
         if !paths.contains(path) {
@@ -132,7 +146,10 @@ fn load(languages: &[Language], root: &Path, extra: &[PathBuf]) -> Corpus {
                             .map(|(offset, path)| {
                                 let language = language::for_path(languages, path)
                                     .expect("paths are chosen by extension");
-                                unit::parse(language, &read(path), number * chunk + offset)
+                                let source = replacements
+                                    .get(path)
+                                    .map_or_else(|| read(path), Clone::clone);
+                                unit::parse(language, &source, number * chunk + offset)
                             })
                             .collect::<Vec<_>>()
                     })
@@ -188,7 +205,7 @@ fn scan(
 ) -> Result<(), String> {
     let languages = language::all();
     let root = canonical(root)?;
-    let corpus = load(&languages, &root, &[]);
+    let corpus = load(&languages, &root, &[], &HashMap::new());
     let only = only.map(|only| {
         only.trim_start_matches("./")
             .trim_end_matches('/')
@@ -256,7 +273,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
             Ok(path)
         })
         .collect::<Result<Vec<PathBuf>, String>>()?;
-    let corpus = load(&languages, &root, &queries);
+    let corpus = load(&languages, &root, &queries, &HashMap::new());
     let query_names: Vec<String> = queries
         .iter()
         .map(|q| {
@@ -273,28 +290,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
         if !query_names.contains(&corpus.files[function.file]) {
             continue;
         }
-        let mut best: HashMap<usize, Match> = HashMap::new();
-        for (other, found) in matcher
-            .matches_of(index)
-            .into_iter()
-            .filter(|m| m.1.tier <= level)
-        {
-            best.entry(other)
-                .and_modify(|kept| {
-                    if found.score > kept.score {
-                        *kept = found
-                    }
-                })
-                .or_insert(found);
-        }
-        let mut ranked: Vec<_> = best.into_iter().collect();
-        ranked.sort_by(|a, b| {
-            a.1.tier
-                .partial_cmp(&b.1.tier)
-                .expect("tiers are ordered")
-                .then(b.1.score.total_cmp(&a.1.score))
-                .then(a.0.cmp(&b.0))
-        });
+        let ranked = matcher.best_matches(index, level);
         if ranked.is_empty() {
             continue;
         }
@@ -310,15 +306,9 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
         printed.push(member);
         for (other, found) in ranked.into_iter().take(MATCHES_SHOWN) {
             let other = matcher.member(other);
-            let label = match (found.tier, found.relation) {
-                (Tier::Exact, _) => "exact",
-                (Tier::Similar, Relation::Similar) => "similar",
-                (Tier::Similar, Relation::Contained) => "contained",
-                (Tier::Related, Relation::Similar) => "related",
-                (Tier::Related, Relation::Contained) => "related-contained",
-            };
             output!(
-                "  {label} {:.2} {}:{}-{} {}\n",
+                "  {} {:.2} {}:{}-{} {}\n",
+                found.label(),
                 found.score,
                 other.path,
                 other.start,
@@ -359,6 +349,24 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
     Ok(found)
 }
 
+fn check_command(
+    files: &[PathBuf],
+    changed: Option<&str>,
+    root: &Path,
+    level: Tier,
+) -> Result<bool, String> {
+    match (changed, files.is_empty()) {
+        (Some(_), false) => Err("--changed cannot be combined with files".to_string()),
+        (None, true) => Err("give files to check, or --changed".to_string()),
+        (None, false) => check(files, root, level),
+        (Some(base), true) => {
+            let (out, stale) = changed::run(&canonical(root)?, base, level)?;
+            output!("{out}");
+            Ok(stale)
+        }
+    }
+}
+
 fn read_report(path: &Path) -> Result<Report, String> {
     let bytes =
         std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -382,11 +390,12 @@ fn run(command: Command) -> Result<ExitCode, String> {
         } => scan(&path, only, (!all).then_some(budget), json, level)?,
         Command::Check {
             files,
+            changed,
             root,
             fail,
             level,
         } => {
-            if check(&files, &root, level)? && fail {
+            if check_command(&files, changed.as_deref(), &root, level)? && fail {
                 return Ok(ExitCode::from(1));
             }
         }

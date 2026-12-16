@@ -516,3 +516,466 @@ fn compare_refuses_reports_made_at_different_levels() {
     assert_eq!(mixed.status.code(), Some(2));
     assert!(mixed.stdout.is_empty());
 }
+
+const GIT_ENV: [(&str, &str); 2] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_SYSTEM", "/dev/null"),
+];
+
+const LISTING: &str = r#"<?php
+
+namespace App\Http;
+
+class CLASS
+{
+    public function index(Request $request)
+    {
+        $query = Model::query()->where('active', true);
+        if ($request->has('search')) {
+            $term = trim($request->input('search'));
+            $query->where('name', 'like', "%{$term}%")->orWhere('slug', 'like', "%{$term}%");
+        }
+        foreach ($request->input('filters', []) as $field => $value) {
+            if (in_array($field, self::FILTERABLE, true)) {
+                $query->where($field, $value);
+            }
+        }
+        $sort = $request->input('sort', 'created_at');
+        $direction = $request->input('direction', 'desc');
+        $query->orderBy($sort, $direction);
+        $items = $query->paginate($request->input('per_page', 50));
+        $this->log->info('listing', ['count' => $items->count(), 'user' => $request->user()->id]);
+
+        return view('listing.index', ['items' => $items, 'sort' => $sort, 'direction' => $direction]);
+    }
+}
+"#;
+
+const FILLER: &str = r#"<?php
+
+namespace App\Support;
+
+class Helpers
+{
+    public function slug(string $title): string
+    {
+        $clean = preg_replace('/[^a-z0-9]+/i', '-', strtolower($title));
+        return trim($clean, '-');
+    }
+
+    public function money(int $cents, string $currency = 'GBP'): string
+    {
+        $symbols = ['GBP' => '£', 'USD' => '$', 'EUR' => '€'];
+        $value = number_format($cents / 100, 2);
+        return ($symbols[$currency] ?? '') . $value;
+    }
+
+    public function chunked(array $items, int $size): array
+    {
+        $out = [];
+        foreach (array_chunk($items, $size) as $index => $chunk) {
+            $out[$index] = array_map(fn ($item) => $item['id'], $chunk);
+        }
+        return $out;
+    }
+}
+"#;
+
+const PAGE: &str = "$items = $query->paginate($request->input('per_page', 50));";
+const FIXED_PAGE: &str = "$items = $query->paginate($request->input('per_page', 25));";
+const SORT: &str = "$direction = $request->input('direction', 'desc');";
+
+fn listing(class: &str) -> String {
+    LISTING.replace("CLASS", class)
+}
+
+fn line_of(source: &str, needle: &str) -> usize {
+    source
+        .lines()
+        .position(|line| line.contains(needle))
+        .unwrap()
+        + 1
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .envs(GIT_ENV)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn repo(name: &str) -> std::path::PathBuf {
+    let dir = temp_dir(name);
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.name", "Test"],
+        &["config", "user.email", "test@example.com"],
+        &["config", "commit.gpgsign", "false"],
+    ] {
+        git(&dir, args);
+    }
+    dir
+}
+
+fn commit(dir: &std::path::Path) {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "work"]);
+}
+
+fn project(name: &str, files: &[(&str, String)]) -> std::path::PathBuf {
+    let dir = repo(name);
+    write(&dir, "Filler.php", FILLER);
+    for (file, contents) in files {
+        std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+        write(&dir, file, contents);
+    }
+    commit(&dir);
+    dir
+}
+
+fn copies(classes: &[&str]) -> Vec<(&'static str, String)> {
+    classes
+        .iter()
+        .map(|class| (&*format!("{class}.php").leak(), listing(class)))
+        .collect()
+}
+
+fn edit(dir: &std::path::Path, file: &str, from: &str, to: &str) {
+    let path = dir.join(file);
+    let source = std::fs::read_to_string(&path).unwrap();
+    assert!(source.contains(from), "{file} lacks {from}");
+    std::fs::write(path, source.replacen(from, to, 1)).unwrap();
+}
+
+fn changed(dir: &std::path::Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_lyrebird"))
+        .arg("check")
+        .args(args)
+        .arg("--root")
+        .arg(dir)
+        .envs(GIT_ENV)
+        .output()
+        .unwrap()
+}
+
+fn span(class: &str) -> String {
+    let source = listing(class);
+    format!(
+        "{}-{}",
+        line_of(&source, "public function index"),
+        source.lines().count() - 1
+    )
+}
+
+fn finish(dir: std::path::PathBuf, output: &Output) -> String {
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    text(output)
+}
+
+#[test]
+fn fixing_one_of_three_copies_lists_the_others_with_the_old_line() {
+    let dir = project("changed-one", &copies(&["Alpha", "Beta", "Gamma"]));
+    edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    let old = line_of(&listing("Beta"), PAGE);
+    let span = span("Alpha");
+    assert!(
+        out.starts_with(&format!("Alpha.php:{span} index\n")),
+        "{out}"
+    );
+    for other in ["Beta", "Gamma"] {
+        let at = out.find(&format!(
+            "  unchanged exact 1.00 {other}.php:{span} index\n"
+        ));
+        assert!(at.is_some(), "{out}");
+    }
+    assert_eq!(
+        out.matches(&format!("    still has {old}: {PAGE}\n"))
+            .count(),
+        2
+    );
+    assert_eq!(out.lines().count(), 5, "{out}");
+}
+
+#[test]
+fn fixing_every_copy_lists_nothing() {
+    let dir = project("changed-all", &copies(&["Alpha", "Beta", "Gamma"]));
+    for class in ["Alpha", "Beta", "Gamma"] {
+        edit(&dir, &format!("{class}.php"), PAGE, FIXED_PAGE);
+    }
+    assert_eq!(
+        finish(dir.clone(), &changed(&dir, &["--changed"])),
+        "no unchanged copies to look at\n"
+    );
+}
+
+#[test]
+fn only_the_same_code_counts_as_still_having_the_old_line() {
+    let mut files = copies(&["Alpha"]);
+    files.push(("Beta.php", listing("Beta").replace("$query", "$builder")));
+    files.push(("Gamma.php", listing("Gamma").replace("50", "100")));
+    let dir = project("changed-same", &files);
+    edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    assert_eq!(out.matches("still has").count(), 1, "{out}");
+    assert!(out.contains("Beta.php"), "{out}");
+    assert!(!out.contains("Gamma.php"), "{out}");
+}
+
+#[test]
+fn a_line_that_only_moved_inside_the_edit_is_not_old_code() {
+    let dir = project("changed-indent", &copies(&["Alpha", "Beta"]));
+    let guarded = format!("if ($request->user()) {{\n            {SORT}\n        }}");
+    edit(&dir, "Alpha.php", SORT, &guarded);
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    assert!(out.contains("Beta.php"), "{out}");
+    assert!(!out.contains("still has"), "{out}");
+}
+
+#[test]
+fn every_copy_with_the_old_line_is_listed_up_to_ten() {
+    let classes = [
+        "Alpha", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "C1", "C2",
+    ];
+    let dir = project("changed-many", &copies(&classes));
+    edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    assert_eq!(out.matches("still has").count(), 10, "{out}");
+    assert!(out.contains("  +1 more\n"), "{out}");
+}
+
+#[test]
+fn copies_without_the_old_line_are_listed_only_when_there_are_one_or_two() {
+    let others = ["Beta", "Gamma", "Delta"];
+    for (count, listed) in [(1, 1), (2, 2), (3, 0)] {
+        let mut files = copies(&["Alpha"]);
+        for class in &others[..count] {
+            files.push((
+                &*format!("{class}.php").leak(),
+                listing(class).replace("50", "100"),
+            ));
+        }
+        let dir = project("changed-weak", &files);
+        edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+        let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+        assert_eq!(out.matches("  unchanged ").count(), listed, "{out}");
+    }
+}
+
+#[test]
+fn flipping_a_keyword_is_a_change() {
+    let dir = project("changed-keyword", &copies(&["Alpha", "Beta"]));
+    let old = "$query = Model::query()->where('active', true);";
+    edit(&dir, "Alpha.php", old, &old.replace("true", "false"));
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    assert!(out.contains(&format!("still has 9: {old}")), "{out}");
+}
+
+#[test]
+fn an_added_guard_is_reported_on_the_sibling() {
+    let dir = project("changed-guard", &copies(&["Alpha", "Beta"]));
+    let guard = "        abort_unless($request->user()->can('list'), 403);\n";
+    edit(&dir, "Alpha.php", SORT, &format!("{SORT}\n{guard}"));
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    let at = line_of(&listing("Beta"), SORT);
+    assert!(
+        out.contains(&format!("    same code at {at}: {SORT}\n")),
+        "{out}"
+    );
+}
+
+#[test]
+fn edits_that_change_no_behaviour_report_nothing() {
+    let comment = format!("// newest first\n        {SORT}");
+    let reflowed = "\n\n            $direction  =  $request->input( 'direction',\n 'desc' );";
+    for (from, to, all) in [
+        (SORT, comment.as_str(), false),
+        (SORT, reflowed, false),
+        ("$sort", "$order", true),
+    ] {
+        let dir = project("changed-noop", &copies(&["Alpha", "Beta", "Gamma"]));
+        let source = std::fs::read_to_string(dir.join("Alpha.php")).unwrap();
+        let edited = if all {
+            source.replace(from, to)
+        } else {
+            source.replacen(from, to, 1)
+        };
+        std::fs::write(dir.join("Alpha.php"), edited).unwrap();
+        let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+        assert_eq!(out, "no unchanged copies to look at\n", "{to}");
+    }
+}
+
+#[test]
+fn a_base_means_changes_since_the_branch_point() {
+    let dir = project("changed-base", &copies(&["Alpha", "Beta"]));
+    git(&dir, &["checkout", "-q", "-b", "topic"]);
+    edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+    commit(&dir);
+    git(&dir, &["checkout", "-q", "main"]);
+    edit(&dir, "Beta.php", PAGE, FIXED_PAGE);
+    commit(&dir);
+    git(&dir, &["checkout", "-q", "topic"]);
+    let committed = text(&changed(&dir, &["--changed"]));
+    let since = text(&changed(&dir, &["--changed=main"]));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(committed, "no unchanged copies to look at\n");
+    assert!(since.starts_with("Alpha.php:"), "{since}");
+    assert!(since.contains("Beta.php"), "{since}");
+    assert_eq!(since.lines().filter(|l| !l.starts_with(' ')).count(), 1);
+}
+
+#[test]
+fn plain_changed_sees_staged_and_unstaged_edits() {
+    let dir = project("changed-staged", &copies(&["Alpha", "Beta", "Gamma"]));
+    edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+    git(&dir, &["add", "Alpha.php"]);
+    edit(&dir, "Beta.php", "'created_at'", "'updated_at'");
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    assert!(out.contains("Alpha.php:"), "{out}");
+    assert!(out.contains("Beta.php:"), "{out}");
+}
+
+#[test]
+fn line_numbers_are_current_after_lines_were_added_above() {
+    let dir = project("changed-shift", &copies(&["Alpha", "Beta", "Gamma"]));
+    let above = "class";
+    edit(&dir, "Alpha.php", above, "// one\n// two\nclass");
+    edit(&dir, "Beta.php", above, "// one\n// two\n// three\nclass");
+    edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    let (first, last) = span("Alpha")
+        .split_once('-')
+        .map(|(a, b)| (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap()))
+        .unwrap();
+    let old = line_of(&listing("Beta"), PAGE);
+    assert!(
+        out.starts_with(&format!("Alpha.php:{}-{} index\n", first + 2, last + 2)),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("Beta.php:{}-{} index\n", first + 3, last + 3)),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("Gamma.php:{first}-{last} index\n")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("still has {}: {PAGE}\n", old + 3)),
+        "{out}"
+    );
+    assert!(out.contains(&format!("still has {old}: {PAGE}\n")), "{out}");
+}
+
+#[test]
+fn fail_exits_one_only_for_a_stale_copy() {
+    let mut weak = copies(&["Alpha"]);
+    weak.push(("Gamma.php", listing("Gamma").replace("50", "100")));
+    for (files, edits, code) in [
+        (copies(&["Alpha", "Beta"]), true, 1),
+        (weak, true, 0),
+        (copies(&["Alpha", "Beta"]), false, 0),
+    ] {
+        let dir = project("changed-fail", &files);
+        if edits {
+            edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+        }
+        let output = changed(&dir, &["--changed", "--fail"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(output.status.code(), Some(code), "{}", text(&output));
+    }
+}
+
+#[test]
+fn bad_input_exits_two_with_one_line_on_stderr() {
+    let plain = temp_dir("changed-plain");
+    write(&plain, "Alpha.php", &listing("Alpha"));
+    let dir = project("changed-errors", &copies(&["Alpha"]));
+    let alpha = dir.join("Alpha.php");
+    let alpha = alpha.to_str().unwrap();
+    for (root, args) in [
+        (&plain, vec!["--changed"]),
+        (&dir, vec!["--changed=nowhere"]),
+        (&dir, vec!["--changed=--output=x"]),
+        (&dir, vec!["--changed", alpha]),
+        (&dir, vec![]),
+    ] {
+        let output = changed(root, &args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert_eq!(stderr.lines().count(), 1, "{args:?}: {stderr}");
+        assert!(stderr.starts_with("error: "), "{stderr}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(plain).unwrap();
+}
+
+#[test]
+fn a_root_inside_the_repository_only_sees_its_own_files() {
+    let mut files: Vec<(&str, String)> = vec![("app/Filler.php", FILLER.to_string())];
+    files.extend([
+        ("app/Alpha.php", listing("Alpha")),
+        ("app/Beta.php", listing("Beta")),
+        ("lib/Delta.php", listing("Delta")),
+    ]);
+    let dir = project("changed-subdir", &files);
+    edit(&dir, "app/Alpha.php", PAGE, FIXED_PAGE);
+    edit(&dir, "lib/Delta.php", PAGE, FIXED_PAGE);
+    let out = finish(dir.clone(), &changed(&dir.join("app"), &["--changed"]));
+    assert!(out.starts_with("Alpha.php:"), "{out}");
+    assert!(out.contains("Beta.php:") && !out.contains("Delta"), "{out}");
+}
+
+#[test]
+fn unusual_git_settings_and_file_names_do_not_confuse_it() {
+    let name = "Café Copy.php";
+    let files = [(name, listing("Alpha")), ("Beta.php", listing("Beta"))];
+    let dir = project("changed-hostile", &files);
+    for args in [
+        &["config", "diff.noprefix", "true"][..],
+        &["config", "diff.mnemonicPrefix", "true"],
+        &["config", "color.ui", "always"],
+        &["config", "diff.external", "/usr/bin/false"],
+        &["config", "diff.hostile.textconv", "/usr/bin/false"],
+    ] {
+        git(&dir, args);
+    }
+    write(&dir, ".gitattributes", "*.php diff=hostile\n");
+    edit(&dir, name, PAGE, FIXED_PAGE);
+    let out = finish(dir.clone(), &changed(&dir, &["--changed"]));
+    assert!(
+        out.starts_with(&format!("{name}:{} index\n", span("Alpha"))),
+        "{out}"
+    );
+    assert!(
+        out.contains("Beta.php:") && out.contains("still has"),
+        "{out}"
+    );
+}
+
+#[test]
+fn changed_output_is_identical_between_runs() {
+    let dir = project(
+        "changed-determinism",
+        &copies(&["Alpha", "Beta", "Gamma", "Delta"]),
+    );
+    edit(&dir, "Alpha.php", PAGE, FIXED_PAGE);
+    edit(&dir, "Delta.php", SORT, "$direction = 'asc';");
+    let first = changed(&dir, &["--changed"]).stdout;
+    assert!(!first.is_empty());
+    for _ in 0..8 {
+        assert!(first == changed(&dir, &["--changed"]).stdout);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
