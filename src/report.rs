@@ -173,7 +173,8 @@ pub fn text(
     );
     let mut left: Vec<usize> = Vec::new();
     let mut saving_nothing = 0;
-    for (index, group) in report.groups.iter_mut().enumerate() {
+    let mut listed = 0;
+    for group in report.groups.iter_mut() {
         if budget.is_some() && !group.worth_listing() {
             saving_nothing += 1;
             continue;
@@ -184,7 +185,7 @@ pub fn text(
         }
         describe(group, root, languages);
         let mut entry = block(
-            index + 1,
+            listed + 1,
             group,
             if budget.is_some() {
                 MEMBER_CAP
@@ -200,6 +201,7 @@ pub fn text(
             continue;
         }
         out.push_str(&entry);
+        listed += 1;
     }
     if !left.is_empty() {
         let lines: usize = left.iter().sum();

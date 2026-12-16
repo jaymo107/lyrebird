@@ -1073,6 +1073,7 @@ const GUARD: &str = "if ($node === null) {\n    return $result->missing($id);\n}
 
 #[test]
 fn removable_subtracts_what_a_merge_leaves_behind() {
+    let class = "$all = new class {\n    function id() { return 1; }\n};\n";
     let closure = "$all = array_map(function ($item) {\n    return $item->id;\n}, $seen);\n";
     for (name, passage, removable) in [
         (
@@ -1100,6 +1101,11 @@ fn removable_subtracts_what_a_merge_leaves_behind() {
         (
             "closure-return",
             format!("{LOOKUP}{closure}$node->save();\n"),
+            9,
+        ),
+        (
+            "method-return",
+            format!("{LOOKUP}{class}$node->save();\n"),
             9,
         ),
     ] {
@@ -1170,4 +1176,58 @@ fn compare_refuses_reports_from_different_versions() {
         assert!(stderr.contains("different versions"), "{stderr}");
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn hidden_groups_leave_no_gap_in_the_numbers() {
+    let dir = passage_project(
+        "numbers",
+        &format!("$node = $tree->find($id);\n{GUARD}$node->save();\n"),
+    );
+    let body: String = OPERATORS.iter().map(|o| repeated(o, 2)).collect();
+    let extra: String = (0..30)
+        .map(|n| format!("if ($id > {n}) {{ $tree->log($node); }}\n"))
+        .collect();
+    write(&dir, "Short.php", &function_file("Short", &body));
+    write(
+        &dir,
+        "Long.php",
+        &function_file("Long", &format!("{body}{extra}")),
+    );
+    let out = text(&run_in(&["scan", "--level", "related"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(
+        out.contains("more group saves no lines") && out.contains("] related"),
+        "{out}"
+    );
+    let numbers: Vec<&str> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix('[')?.split(']').next())
+        .collect();
+    let expected: Vec<String> = (1..=numbers.len()).map(|n| n.to_string()).collect();
+    assert_eq!(numbers, expected, "{out}");
+}
+
+#[test]
+fn the_next_level_count_matches_what_all_would_list() {
+    let dir = temp_dir("next-level");
+    for (class, extra) in [("A", ""), ("B", " $quantity->save();")] {
+        let body: String = OPERATORS
+            .iter()
+            .map(|o| repeated(o, 1).trim().to_string())
+            .collect();
+        write(
+            &dir,
+            &format!("{class}.php"),
+            &function_file(class, &format!("{body}{extra}")),
+        );
+    }
+    let exact = text(&run_in(&["scan", "--all", "--level", "exact"], &dir));
+    let similar: Value = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(similar["groups"][0]["removable"], 0, "{similar}");
+    assert!(
+        exact.contains("1 more groups with --level similar"),
+        "{exact}"
+    );
 }

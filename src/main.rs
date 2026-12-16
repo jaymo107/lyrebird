@@ -241,7 +241,7 @@ fn scan(
             next,
             build(next)
                 .iter()
-                .filter(|group| group.tier == next && group.worth_listing())
+                .filter(|group| group.tier == next && (budget.is_none() || group.worth_listing()))
                 .count(),
         )
     });
