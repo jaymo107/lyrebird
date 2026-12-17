@@ -2430,3 +2430,427 @@ fn typescript_methods_are_not_called_a_trait_move() {
     assert!(!report["groups"].as_array().unwrap().is_empty(), "{report}");
     assert!(trait_groups(&report).is_empty(), "{report}");
 }
+
+fn method(signature: &str) -> String {
+    format!("    {signature}\n    {{\n        return 1;\n    }}\n")
+}
+
+fn class(header: &str, members: &[String]) -> String {
+    format!("<?php\n\n{header}\n{{\n{}}}\n", members.concat())
+}
+
+fn public(name: &str) -> String {
+    method(&format!("public function {name}()"))
+}
+
+fn unused_repo(name: &str, files: &[(&str, String)]) -> std::path::PathBuf {
+    let dir = repo(name);
+    for (file, contents) in files {
+        std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+        write(&dir, file, contents);
+    }
+    git(&dir, &["add", "-A"]);
+    dir
+}
+
+/// The names `unused` lists, in the order it lists them.
+fn listed_unused(output: &Output) -> Vec<String> {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    text(output)
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.split(' ').nth(1).unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn unused_lists_methods_and_functions_nothing_refers_to() {
+    let dir = unused_repo(
+        "unused-plain",
+        &[
+            (
+                "app/Price.php",
+                class(
+                    "class Price",
+                    &[
+                        public("totalled"),
+                        public("trimZeros"),
+                        "    // see mentionedInComment\n".to_string(),
+                        public("mentionedInComment"),
+                    ],
+                ),
+            ),
+            (
+                "app/helpers.php",
+                "<?php\n\nfunction round_down($value)\n{\n    $value = floor($value);\n\n    return $value;\n}\n\n(new Price)->totalled();\n"
+                    .to_string(),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    let root = dir.canonicalize().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        text(&output),
+        format!(
+            "# lyrebird {} unused {}: 3 functions, ~14 lines that nothing in this repo refers to. Callers outside it are not checked.\n\
+             app/helpers.php:3-8 round_down\n\
+             app/Price.php:9-12 Price::trimZeros\n\
+             app/Price.php:14-17 Price::mentionedInComment\n",
+            env!("CARGO_PKG_VERSION"),
+            root.display()
+        )
+    );
+}
+
+#[test]
+fn unused_counts_any_mention_in_a_text_file() {
+    let names = [
+        "fromBlade",
+        "fromPublishedView",
+        "fromYaml",
+        "fromTest",
+        "fromString",
+        "from_kebab_case",
+        "fromUntracked",
+        "onlyInVendor",
+    ];
+    let dir = unused_repo(
+        "unused-mentions",
+        &[
+            ("app/Report.php", class("class Report", &names.map(public))),
+            (
+                "resources/views/a.blade.php",
+                "{{ $report->fromBlade() }}\n".to_string(),
+            ),
+            (
+                "resources/views/vendor/mail/b.blade.php",
+                "{{ $report->fromPublishedView() }}\n".to_string(),
+            ),
+            ("config.yaml", "call: fromYaml\n".to_string()),
+            (
+                "tests/ReportTest.php",
+                format!(
+                    "<?php\n\n$report->fromTest();\n\n{}",
+                    "function helperInTests()\n{\n    return 1;\n}\n"
+                ),
+            ),
+            (
+                "routes/web.php",
+                "<?php\n\nRoute::get('report@fromString');\nRoute::view('From-Kebab-Case');\n"
+                    .to_string(),
+            ),
+            (
+                "vendor/acme/lib.php",
+                format!(
+                    "<?php\n\n$report->onlyInVendor();\n\n{}",
+                    "function insideVendor()\n{\n    return 1;\n}\n"
+                ),
+            ),
+        ],
+    );
+    write(&dir, "new.js", "report.fromUntracked()\n");
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Report::onlyInVendor"]);
+}
+
+#[test]
+fn unused_leaves_alone_what_a_framework_or_string_may_call() {
+    let named = [
+        "scopeRecent",
+        "getTitleAttribute",
+        "setTitleAttribute",
+        "handle",
+        "onSaved",
+        "createRedisDriver",
+        "prepareUniqueRule",
+        "__invoke",
+    ];
+    let dir = unused_repo(
+        "unused-excused",
+        &[
+            ("app/Named.php", class("class Named", &named.map(public))),
+            (
+                "app/Sluggable.php",
+                class(
+                    "trait Sluggable",
+                    &[public("bootSluggable"), public("initializeSluggable")],
+                ),
+            ),
+            (
+                "app/Marked.php",
+                class(
+                    "class Marked",
+                    &[
+                        method("#[Computed]\n    public function grandTotal()"),
+                        method("protected function fullName(): Attribute"),
+                        "    protected $colour;\n".to_string(),
+                        public("getColour"),
+                        "    private $scheme_id;\n".to_string(),
+                        public("getSchemeId"),
+                        "    abstract public function neverWritten();\n".to_string(),
+                    ],
+                ),
+            ),
+            (
+                "app/ByVariable.php",
+                class(
+                    "class ByVariable",
+                    &[
+                        public("stepOne"),
+                        "    public function __invoke($step) { return $this->{$step}(); }\n"
+                            .to_string(),
+                    ],
+                ),
+            ),
+            (
+                "app/ByCallback.php",
+                class(
+                    "class ByCallback",
+                    &[
+                        public("stepTwo"),
+                        "    public function __invoke($step) { return call_user_func([$this, $step]); }\n"
+                            .to_string(),
+                    ],
+                ),
+            ),
+            (
+                "app/Contracted.php",
+                class(
+                    "class Contracted implements Arrayable",
+                    &[public("jsonShape")],
+                ),
+            ),
+            (
+                "app/BaseScreen.php",
+                class("class BaseScreen extends Component", &[]),
+            ),
+            (
+                "app/Screen.php",
+                class(
+                    "class Screen extends BaseScreen",
+                    &[
+                        method("protected function hiddenHook()"),
+                        public("updatedSearch"),
+                        public("exportSheet"),
+                        public("boot"),
+                    ],
+                ),
+            ),
+            ("app/menu.php", "<?php\n\n$menu = ['export'];\n".to_string()),
+            ("app/title.php", "<?php\n\n$title = 'label'.$name;\n".to_string()),
+            (
+                "app/Renderer.php",
+                class(
+                    "class Renderer",
+                    &[
+                        "    public function __invoke($kind) { $method = 'render'.ucfirst($kind); return $this->widgets->$method(); }\n"
+                            .to_string(),
+                        "    public function __clone() { return method_exists($this, \"draw{$this->kind}\"); }\n"
+                            .to_string(),
+                        // Too short to say which methods are meant: `get` would hide every getter.
+                        "    public function __get($field) { $getter = 'get'.$field; return $this->$getter(); }\n"
+                            .to_string(),
+                    ],
+                ),
+            ),
+            (
+                "app/Widgets.php",
+                class("class Widgets", &[public("renderTable"), public("drawChart")]),
+            ),
+            (
+                "app/Policy.php",
+                class("class Policy", &["    protected $allowed_hosts;\n".to_string()]),
+            ),
+            (
+                "app/StrictPolicy.php",
+                class("class StrictPolicy extends Policy", &[public("getAllowedHosts")]),
+            ),
+            (
+                "app/Shared/Headers.php",
+                class("class Headers", &["    protected $max_age;\n".to_string()]),
+            ),
+            (
+                "app/Headers.php",
+                class(
+                    "class Headers extends \\App\\Shared\\Headers",
+                    &[public("getMaxAge")],
+                ),
+            ),
+            (
+                "app/BaseRules.php",
+                class("class BaseRules extends Validator", &[]),
+            ),
+            (
+                "app/Rules.php",
+                class("class Rules extends BaseRules", &[public("validateUniqueSlug")]),
+            ),
+            ("app/form.php", "<?php\n\n$rules = 'required|uniqueSlug:4';\n".to_string()),
+            (
+                "overrides/acme/Platform.php",
+                class("class Platform", &[public("columnSql")]),
+            ),
+            // A dependency's subclass: the dependency calls what it likes, except private methods.
+            (
+                "app/AppKernel.php",
+                class(
+                    "class AppKernel extends Kernel",
+                    &[
+                        public("registerBundles"),
+                        method("protected function configureRoutes()"),
+                        method("private function forgottenByKernel()"),
+                    ],
+                ),
+            ),
+            // A trait from outside says nothing about who calls the class's own methods.
+            (
+                "app/Recipe.php",
+                class(
+                    "class Recipe",
+                    &["    use HasFactory;\n".to_string(), public("cookTime")],
+                ),
+            ),
+            (
+                "app/Filters.php",
+                class("class Filters", &[public("getTotalPriceProperty")]),
+            ),
+            (
+                "app/Scans.php",
+                class("trait Scans", &[public("mountScans")]),
+            ),
+            (
+                "app/schema.php",
+                "<?php\n\nfunction version_137($pdo)\n{\n    return 1;\n}\n".to_string(),
+            ),
+            (
+                "app/migrate.php",
+                "<?php\n\ncall_user_func('App\\Schema\\version_'.$i, $pdo);\n"
+                    .to_string(),
+            ),
+            (
+                "app/Listeners/Audit.php",
+                class("class Audit", &[public("whenShipped")]),
+            ),
+            (
+                "database/migrations/create.php",
+                class("class Create", &[public("reverseIt")]),
+            ),
+            // Controls: each is one step away from a rule above and is still reported.
+            (
+                "app/Base.php",
+                class("class Base", &[]),
+            ),
+            (
+                "app/Plain.php",
+                class(
+                    "class Plain extends Base",
+                    &[
+                        public("online"),
+                        public("bootWidget"),
+                        public("getShade"),
+                        method("protected function quietHelper()"),
+                        public("exportRows"),
+                        // `'render'.` builds `renderX`, not `rendered`.
+                        public("rendered"),
+                        // Joined to a variable in a file that calls nothing by a built name.
+                        public("labelText"),
+                    ],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        [
+            "AppKernel::forgottenByKernel",
+            "Plain::online",
+            "Plain::bootWidget",
+            "Plain::getShade",
+            "Plain::quietHelper",
+            "Plain::exportRows",
+            "Plain::rendered",
+            "Plain::labelText",
+            "Recipe::cookTime"
+        ]
+    );
+}
+
+#[test]
+fn unused_words_code_outside_callers_may_use() {
+    let dir = unused_repo(
+        "unused-outside",
+        &[
+            (
+                "composer.json",
+                "{\n    \"type\": \"library\"\n}\n".to_string(),
+            ),
+            (
+                "lib/public/Api.php",
+                class("class Api", &[public("publicEntry")]),
+            ),
+            (
+                "modules/Pdf/Hook.php",
+                class("class Hook", &[public("renderPdf")]),
+            ),
+            ("src/Inner.php", class("class Inner", &[public("tidyUp")])),
+        ],
+    );
+    let out = text(&run_in(&["unused"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(
+        out.contains("This is a library, so outside code may call any of these."),
+        "{out}"
+    );
+    assert!(
+        out.contains("Api::publicEntry (may be called from outside)\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Hook::renderPdf (may be called from outside)\n"),
+        "{out}"
+    );
+    assert!(out.contains("Inner::tidyUp\n"), "{out}");
+    assert!(!out.contains("safe to delete"), "{out}");
+}
+
+#[test]
+fn unused_under_a_folder_still_reads_the_whole_repository() {
+    let dir = unused_repo(
+        "unused-folder",
+        &[
+            (
+                "app/Order.php",
+                class("class Order", &[public("routedTo"), public("forgotten")]),
+            ),
+            (
+                "routes/web.php",
+                "<?php\n\n$order->routedTo();\n\nfunction notUnderApp()\n{\n    return 1;\n}\n"
+                    .to_string(),
+            ),
+        ],
+    );
+    let app = dir.join("app");
+    let output = run_in(&["unused"], &app);
+    let again = run_in(&["unused"], &app);
+    let json: Value = serde_json::from_str(&text(&run_in(&["unused", "--json"], &app))).unwrap();
+    let short = text(&run_in(&["unused", "--budget", "10"], &app));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Order::forgotten"]);
+    assert_eq!(output.stdout, again.stdout);
+    assert_eq!(json["items"][0]["path"], "Order.php");
+    assert_eq!(json["items"][0]["name"], "Order::forgotten");
+    assert!(short.contains("# omitted 1"), "{short}");
+}
+
+#[test]
+fn unused_needs_a_git_repository() {
+    let dir = temp_dir("unused-no-git");
+    write(&dir, "a.php", "<?php\n");
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("git"));
+}

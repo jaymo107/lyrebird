@@ -1,4 +1,4 @@
-use crate::language::{ChildOf, Language};
+use crate::language::{ChildOf, Declarations, Language};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use tree_sitter::{Node, Parser};
@@ -116,6 +116,36 @@ pub fn parse(language: &Language, source: &[u8], file: usize) -> Parsed {
         }
     }
     parsed
+}
+
+pub fn declarations(language: &Language, path: &str, source: &[u8]) -> Option<Declarations> {
+    let find = language.declarations?;
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language.grammar)
+        .expect("grammar matches the tree-sitter version");
+    let tree = parser.parse((language.prepare)(source), None)?;
+    Some(find(path, tree.root_node(), source))
+}
+
+/// Overwrites comments with spaces, so that what they say does not count as written.
+pub fn blank_comments(language: &Language, source: &mut [u8]) {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language.grammar)
+        .expect("grammar matches the tree-sitter version");
+    let Some(tree) = parser.parse((language.prepare)(source), None) else {
+        return;
+    };
+    let mut todo = vec![tree.root_node()];
+    while let Some(node) = todo.pop() {
+        if language.comments.contains(&node.kind()) {
+            source[node.byte_range()].fill(b' ');
+            continue;
+        }
+        let mut cursor = node.walk();
+        todo.extend(node.children(&mut cursor));
+    }
 }
 
 fn is_child(roles: &[ChildOf], node: Node, parent: Option<Node>) -> bool {

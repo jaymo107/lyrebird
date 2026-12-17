@@ -100,6 +100,26 @@ Entities/Models/Page.php:118-129 getUrl
 
 It compares your files with the last commit. Use `--changed=main` to compare with where your branch left `main`. It needs Git, and new files are not included. `--fail` exits with 1 when a copy still has the old code. Many copies are meant to differ, so treat it as a question to answer, not a rule to enforce.
 
+### Is any of this unused?
+
+```sh
+lyrebird unused app
+```
+
+```
+# lyrebird 0.4.0 unused /code/BookStack/app: 11 functions, ~69 lines that nothing in this repo refers to. Callers outside it are not checked.
+Util/HtmlDocument.php:149-158 HtmlDocument::getNodeInnerHtml
+Util/HtmlContentFilter.php:174-182 HtmlContentFilter::removeScriptsFromDocument
+```
+
+It lists PHP methods and functions whose name is written nowhere else in the repository, longest first. It reads PHP only for now, and needs Git.
+
+The check is generous on purpose. A mention in any file Git tracks or would add counts: code, tests, strings, Blade, YAML, JSON. `user-card`, `user_card` and `UserCard` are the same name, comments do not count, and the top-level `vendor/` folder is left out. It also leaves alone what something may call without naming it: framework patterns (`scope*`, `get*Attribute`, `handle`, `on*` and others), every method but private ones in a class that directly extends one from a dependency, accessors of a property, names a file builds from a string, classes that meet an interface from outside, and folders such as `database/`, `config/` and `Listeners/`.
+
+**It is not a list of code that is safe to delete.** Plugins, modules and other repositories may call these, and Lyrebird cannot see them. Items under `lib/public`, `modules/` and `extensions/` are marked `(may be called from outside)`, and a Composer library gets a warning. It does not read `vendor/`, so a hook in a trait, or one inherited through your own base class (Filament widgets, queue jobs, Eloquent models), can be listed although the framework calls it. Check before you delete.
+
+`--budget`, `--all` and `--json` work as for `scan`.
+
 ### Did it go down?
 
 ```sh
@@ -123,7 +143,7 @@ Start strict, then loosen when you run out of useful results.
 
 ### Exit codes
 
-`0` fine, `1` `check --fail` found a match (with `--changed`, one that still has the old code), `2` Lyrebird could not run (bad path, invalid report).
+`0` fine, `1` `check --fail` found a match (with `--changed`, one that still has the old code), `2` Lyrebird could not run (bad path, invalid report, or `unused` outside Git).
 
 ## For AI agents
 
@@ -155,6 +175,20 @@ Default settings, application code only, on a laptop:
 | Magento 2 | 40,866 | 1,170,947 | 3,370 | 2.3s |
 
 Whatever the size of the project, the default report stays under 8,000 characters, with the biggest savings first. A group is a place to look, not proof that the code should be merged.
+
+### Unused code
+
+| Project | Methods and functions listed | Lines | Time |
+|---|---:|---:|---:|
+| BookStack | 11 | 69 | 0.6s |
+| Koel | 3 | 12 | 0.5s |
+| Monica | 8 | 43 | 2.6s |
+| Firefly III | 21 | 312 | 0.7s |
+| Snipe-IT | 30 | 298 | 2.9s |
+| Pixelfed | 62 | 655 | 1.2s |
+| Nextcloud server | 58 | 496 | 3.6s |
+
+On nine Laravel apps that played no part in the rules, 69 of 74 sampled items (93%) really were not referred to. All the wrong ones were framework hooks. Symfony has had less testing. See [docs/plan.md](docs/plan.md#unused-code).
 
 ### Missed copies
 

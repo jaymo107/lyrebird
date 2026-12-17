@@ -24,6 +24,7 @@ All four checks must be clean before you finish: build, test, clippy, `cargo fmt
 - `traits.rs`: prices identical methods as one trait, when that is safe.
 - `changed.rs`: `check --changed`. Reads the git diff, finds the functions you changed and which similar functions still have the old code.
 - `component.rs`: prices a template match as a new component, and folds template and script groups in the same files into one.
+- `unused.rs`: `unused`. Counts each declared name in every text file Git lists, and reports those written once. `language/php/unused.rs` says what is declared and what may be called without being named.
 - `report.rs`: ranks groups, drops repeats, writes text and JSON, compares reports.
 
 Functions with the same shape are collapsed into one class before any comparing. That, plus an index of which classes contain each run, is what keeps large codebases fast. Never compare every function with every other. Templates and code have their own matchers, so that one never changes how rare the other looks.
@@ -48,6 +49,8 @@ Passing tests is not enough. Measure before and after on real code:
 4. `spike/compare_builds.py <old binary> <new binary> <dir>...` lists groups lost, added or reordered. Code groups should not change when you work on templates.
 5. Read a sample of real groups by hand, because finding more copies is easy if you also accept more noise.
 6. If you touch what is called a trait move, `spike/apply_traits.py` makes every suggested move on a throwaway copy of an app, so its tests and static analysis can judge the advice.
+7. `spike/corpus.py` fetches a fixed set of real projects (`spike/corpus.json`), then runs or compares builds over them and prints only what differs.
+8. `spike/sample.py` samples `unused` results to read by hand and keeps the verdicts in `spike/verdicts.tsv`, so a later build is scored without reading them again.
 
 Tune on one set of codebases and check on another. `docs/plan.md` has the figures to beat.
 

@@ -65,6 +65,43 @@ Every class and trait touched also loads, which is where a name clash would be f
 - Where the trait file goes is not the tool's advice. In `app/Features` it broke Monica, because Laravel Pennant loads every file there as a feature. A `Concerns` subfolder is safe.
 - A trait saving under five lines is not suggested. Some that remain are still trivial (`return true` in many classes, a one-line getter); they are correct and rank near the bottom.
 
+## Unused code
+
+`lyrebird unused` lists PHP methods and functions whose name is written nowhere else. The bar: at least 90% of the list not referred to, on projects the rules were not tuned on. "Safe to delete" is not the claim: a prototype of the same idea was right about that only 47% of the time, because of plugin and module APIs.
+
+**Latest clean test, on Laravel apps, the main use: 69 of 74 right (93%).** The tool was frozen first, and the projects and scoring rules were written down before any item was read: Lychee, vito, speedtest-tracker, InvoiceShelf, pelican panel, Paymenter, krayin, bagisto, and laravel.io (which listed nothing), up to 15 random items each. freek.dev was picked too, but is now written in Rust, so it tested nothing.
+
+| Project | Lychee | vito | speedtest | InvoiceShelf | pelican | Paymenter | krayin | bagisto |
+|---|---|---|---|---|---|---|---|---|
+| Right | 7/7 | 10/12 | 0/1 | 7/7 | 10/12 | 5/5 | 15/15 | 15/15 |
+
+All 5 wrong are framework hooks the skips below do not reach: in a trait (Filament's `getFilters`, `getHeaderWidgets` and `getRelations`, a queue job's `retryUntil`), or on a model that extends Eloquent through the app's own base class (`getRouteKey`).
+
+Right and wrong were judged by reading each declaration, checking the installed dependencies for hooks, and searching further when a name seemed likely to be built. That is less thorough than trying to disprove each one. Dependencies were installed after the tool had run, only to judge with.
+
+**How it got there.** The rules came from the prototype, tuned on BookStack, Koel and Snipe-IT.
+
+| Sample | Right |
+|---|---|
+| Ported rules, five projects the prototype had seen (after the snake_case and `boot()` fixes) | 59 of 74 (80%) |
+| Ported rules, four projects it had not | 29 of 45 (64%) |
+| First clean test, eight new projects, Laravel, Symfony and others | 69 of 91 (76%) |
+| Latest clean test, Laravel apps | 69 of 74 (93%) |
+
+What the mistakes led to:
+- **Hooks in a dependency's class**, 14 of 22 wrong in the first clean test: every method but private ones is skipped in a class that directly extends something outside the app. Dependencies are never read, so there is no telling which of them are called. On that sample it took the figure from 76% to 98% together with the next two, and the eight projects went from 297 items to 225.
+- **Livewire** reads `getTotalProperty` as `$this->total`, and calls `mount*` in a trait.
+- **Names built from a string** (`'compile'.ucfirst($x)`, `"replace{$rule}"`, `'version_'.$number`): prefixes of four letters or more, in files that call by a built name, excuse what they start. Shorter ones were tried: `'get'.$field` hid 63 items on Nextcloud, of which 8 hand-read ones were really used.
+- **Accessors called by a built name**: an accessor is excused when its class or a parent has the property. `$scheme_id` is behind `getSchemeId`.
+- **Edited copies of dependencies** in an `overrides/` folder: skipped. It had held 169 of FreeScout's 186 items.
+- **Small ones**: a bare `boot()` on a service provider, and a rule name after the first `|` in `'required|uniqueSlug'`.
+
+What it misses: of methods and functions a prototype's readers had confirmed unused, it lists 70 of 93. The rest are excused by a rule, or their name is also a column, a translation key or a word in a document. Skipping dependency subclasses also hides real unused methods on models that extend Eloquent directly, on Livewire components and on Symfony repositories.
+
+Symfony apps have not been tested since the rules changed, and libraries committed into the app (kanboard's `libs/`) are read as app code.
+
+Files over 1 MB keep their comments, so their words all count. Parsing Invoice Ninja's committed build output for comments took it from 4s to 26s.
+
 ## What the prototype taught
 
 1. **Near matching: overlapping token runs, not hashed subtrees.** Size-weighted subtree hashes found zero near matches in every app tried, because one edit changes every ancestor's hash. Runs of 5 tokens work.
@@ -84,6 +121,7 @@ One binary, used everywhere: by hand, by agents, on a cron, in CI.
     lyrebird check <file>... [--root .] [--fail]                                 is there already something like this?
     lyrebird check --changed[=BASE] [--root .] [--fail]                          which copies did I not change?
     lyrebird compare before.json after.json                                      did it go down? (totals only)
+    lyrebird unused [path] [--budget 8000] [--all] [--json]                      what does nothing refer to?
 
 - `check` is the one agents run while writing code. `--fail` exits 1 when there is a match, for CI and hooks.
 - `check --changed` compares with the old contents of changed files, so a copy is still recognised after a big edit. A match is strong when it has every line the edit removed (names and values kept, variables blanked), or for a pure insertion the same two neighbouring lines. Comment, layout and variable-name edits are ignored. `--fail` only counts strong matches.
@@ -128,7 +166,7 @@ struct Language {            // a connector is data, not behaviour
 }
 ```
 
-    src/main.rs  language.rs  language/php.rs  language/vue.rs  unit.rs  matching.rs  component.rs  traits.rs  changed.rs  report.rs    tests/fixtures/php/
+    src/main.rs  language.rs  language/php.rs  language/php/unused.rs  language/vue.rs  unit.rs  matching.rs  component.rs  traits.rs  changed.rs  unused.rs  report.rs    tests/fixtures/php/
 
 Crates: tree-sitter, tree-sitter-php, tree-sitter-typescript, tree-sitter-html, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
 
@@ -208,6 +246,13 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 3. Python connector. Check: no changes outside `language.rs` and tests.
 4. A proper planter for TypeScript, so its recall can be compared with PHP's.
 5. A repeatable benchmark over pinned public projects: planted copies, hand labels and real merges, compared between two builds, so a change to matching shows at once whether it helped.
+
+Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods and functions are done.
+1. PHP classes, traits, interfaces and enums. Do not drop this: the clearest "delete, don't merge" examples are classes.
+2. Framework knowledge, Laravel first. For each Laravel, Livewire and Filament base class and trait, the methods the framework calls, generated once from their source by a script in `spike/` and committed to `language.rs`, so the tool still reads no dependencies. It would replace the blanket skip for known classes, listing custom methods on models and components again, and catch the hooks in traits. Symfony after.
+3. Say "delete, don't merge" in `scan` when a copy is unused.
+4. Vue components.
+5. TypeScript and JavaScript exports, after comparing with knip.
 
 Later, all without AI:
 - **Roll-ups.** Classes or folders that share several groups, shown as one line (`Actions/Orders <-> Actions/Refunds: 6 groups`), so related findings read as one refactor. Built from the groups, not a separate folder-level match, which would miss duplicates across folders.
