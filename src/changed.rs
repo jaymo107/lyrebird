@@ -107,7 +107,7 @@ fn shifted(hunks: &[Hunk], line: usize) -> usize {
     line.checked_add_signed(delta).unwrap_or(1)
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+pub fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(root)

@@ -194,6 +194,7 @@ pub fn templates() -> Language {
         literals: &[],
         names: &["quoted_attribute_value", "attribute_value", "text"],
         ignored: &["erroneous_end_tag"],
+        comments: &["comment"],
         returns: &[],
         closures: &[],
         called: &[],
@@ -208,6 +209,7 @@ pub fn templates() -> Language {
         prepare: template_only,
         imports,
         reads,
+        declarations: None,
     }
 }
 

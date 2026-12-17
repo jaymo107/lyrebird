@@ -5,9 +5,53 @@ use crate::unit::Class;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::Path;
+use tree_sitter::Node;
 
 pub type ChildOf = (&'static str, &'static str);
 pub type ReadClasses = fn(tree_sitter::Node, &[u8]) -> Vec<Class>;
+
+/// A function or method that nothing local to its file excuses from being `unused`.
+pub struct Declared {
+    pub name: String,
+    pub class: Option<usize>,
+    pub lines: (usize, usize),
+    pub private: bool,
+    pub protected: bool,
+    /// A framework calls this name if the class comes from one.
+    pub outside_hook: bool,
+    /// The property this would be the getter or setter of, spelled as `Class::properties` are.
+    pub accesses: Option<String>,
+}
+
+#[derive(Default)]
+pub struct DeclaredClass {
+    pub name: String,
+    /// What it extends, which is also among its `parents`.
+    pub extends: Vec<String>,
+    pub parents: Vec<String>,
+    pub contracts: Vec<String>,
+    pub properties: Vec<String>,
+    pub is_trait: bool,
+}
+
+#[derive(Default)]
+pub struct Declarations {
+    pub functions: Vec<Declared>,
+    pub classes: Vec<DeclaredClass>,
+    /// Names that quoted strings start with.
+    pub strings: Vec<String>,
+    /// `render` where a file calls `'render'.$kind` by name, so `renderTable` is called too.
+    pub prefixes: Vec<String>,
+}
+
+pub fn is_library(repository: &Path) -> bool {
+    std::fs::read(repository.join("composer.json"))
+        .is_ok_and(|manifest| php::unused::is_library(&manifest))
+}
+
+pub use php::unused::may_be_called_from_outside;
+
+pub type Declare = fn(&str, Node, &[u8]) -> Declarations;
 
 pub struct Language {
     pub id: u64,
@@ -21,6 +65,7 @@ pub struct Language {
     pub literals: &'static [&'static str],
     pub names: &'static [&'static str],
     pub ignored: &'static [&'static str],
+    pub comments: &'static [&'static str],
     pub returns: &'static [&'static str],
     pub closures: &'static [&'static str],
     pub called: &'static [ChildOf],
@@ -36,6 +81,8 @@ pub struct Language {
     pub reads: fn(&str, &[Import]) -> Reads,
     /// Reads a file's classes, in a language whose classes can share methods through a trait.
     pub traits: Option<ReadClasses>,
+    /// What `unused` checks, for the languages it reads.
+    pub declarations: Option<Declare>,
 }
 
 impl Language {
@@ -44,11 +91,13 @@ impl Language {
         if self.skipped_files.iter().any(|part| name.contains(part)) {
             return true;
         }
+        self.minified_line.is_some() && std::fs::read(path).is_ok_and(|s| self.minified(&s))
+    }
+
+    pub fn minified(&self, source: &[u8]) -> bool {
         self.minified_line.is_some_and(|limit| {
-            std::fs::read(path).is_ok_and(|source| {
-                let lines = source.iter().filter(|byte| **byte == b'\n').count() + 1;
-                source.len() / lines > limit
-            })
+            let lines = source.iter().filter(|byte| **byte == b'\n').count() + 1;
+            source.len() / lines > limit
         })
     }
 }
@@ -90,6 +139,7 @@ fn php() -> Language {
             "text",
             "php_end_tag",
         ],
+        comments: &["comment"],
         returns: &["return_statement"],
         closures: &["anonymous_function"],
         called: &[],
@@ -104,6 +154,7 @@ fn php() -> Language {
         imports: |_| Vec::new(),
         reads: |_, _| Reads::default(),
         traits: Some(php::classes),
+        declarations: Some(php::unused::declarations),
     }
 }
 
@@ -144,6 +195,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
             "empty_statement",
             "decorator",
         ],
+        comments: &["comment", "html_comment"],
         returns: &["return_statement"],
         closures: &[],
         called: &[
@@ -168,6 +220,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
         imports: |_| Vec::new(),
         reads: |_, _| Reads::default(),
         traits: None,
+        declarations: None,
     }
 }
 

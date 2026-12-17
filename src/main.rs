@@ -5,6 +5,7 @@ mod matching;
 mod report;
 mod traits;
 mod unit;
+mod unused;
 
 use clap::Parser;
 use component::Files;
@@ -80,6 +81,19 @@ enum Command {
         #[arg(long, value_enum, default_value = "similar")]
         level: Tier,
     },
+    /// What is nothing in this repository referring to?
+    Unused {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Maximum characters of text output
+        #[arg(long, default_value_t = 8000)]
+        budget: usize,
+        /// No budget
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Did it go down?
     Compare { before: PathBuf, after: PathBuf },
 }
@@ -125,6 +139,36 @@ fn read(path: &Path) -> Vec<u8> {
     })
 }
 
+/// Runs `work` over the items on several threads and returns the results in the items' order.
+fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sync) -> Vec<R> {
+    let chunk = items
+        .len()
+        .div_ceil(std::thread::available_parallelism().map_or(1, usize::from))
+        .max(1);
+    let work = &work;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .chunks(chunk)
+            .enumerate()
+            .map(|(number, part)| {
+                std::thread::Builder::new()
+                    .stack_size(STACK_BYTES)
+                    .spawn_scoped(scope, move || {
+                        part.iter()
+                            .enumerate()
+                            .map(|(offset, item)| work(number * chunk + offset, item))
+                            .collect::<Vec<_>>()
+                    })
+                    .expect("thread starts")
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().expect("work does not panic"))
+            .collect()
+    })
+}
+
 fn load(
     languages: &[Language],
     root: &Path,
@@ -146,43 +190,15 @@ fn load(
                 .into_owned()
         })
         .collect();
-    let chunk = paths
-        .len()
-        .div_ceil(std::thread::available_parallelism().map_or(1, usize::from))
-        .max(1);
-    let parsed: Vec<[Parsed; 2]> = std::thread::scope(|scope| {
-        let handles: Vec<_> = paths
-            .chunks(chunk)
-            .enumerate()
-            .map(|(number, part)| {
-                std::thread::Builder::new()
-                    .stack_size(STACK_BYTES)
-                    .spawn_scoped(scope, move || {
-                        part.iter()
-                            .enumerate()
-                            .map(|(offset, path)| {
-                                let source = replacements
-                                    .get(path)
-                                    .map_or_else(|| read(path), Clone::clone);
-                                let mut halves = <[Parsed; 2]>::default();
-                                for language in language::for_path(languages, path) {
-                                    halves[usize::from(language.markup)].extend(unit::parse(
-                                        language,
-                                        &source,
-                                        number * chunk + offset,
-                                    ));
-                                }
-                                halves
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .expect("thread starts")
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|handle| handle.join().expect("parsing does not panic"))
-            .collect()
+    let parsed: Vec<[Parsed; 2]> = in_parallel(&paths, |number, path| {
+        let source = replacements
+            .get(path)
+            .map_or_else(|| read(path), Clone::clone);
+        let mut halves = <[Parsed; 2]>::default();
+        for language in language::for_path(languages, path) {
+            halves[usize::from(language.markup)].extend(unit::parse(language, &source, number));
+        }
+        halves
     });
     let mut corpus = Corpus {
         files,
@@ -317,6 +333,17 @@ fn scan(
         );
     } else {
         output!("{}", report::text(&mut report, &mut sources, budget, more));
+    }
+    Ok(())
+}
+
+fn unused_command(path: &Path, budget: Option<usize>, json: bool) -> Result<(), String> {
+    let root = canonical(path)?;
+    let found = unused::find(&language::all(), &root)?;
+    let root = root.to_string_lossy();
+    match json {
+        true => output!("{}\n", report::unused_json(&root, &found)),
+        false => output!("{}", report::unused_text(&root, &found, budget)),
     }
     Ok(())
 }
@@ -478,6 +505,12 @@ fn run(command: Command) -> Result<ExitCode, String> {
                 return Ok(ExitCode::from(1));
             }
         }
+        Command::Unused {
+            path,
+            budget,
+            all,
+            json,
+        } => unused_command(&path, (!all).then_some(budget), json)?,
         Command::Compare { before, after } => output!(
             "{}",
             report::compare(&read_report(&before)?, &read_report(&after)?)?

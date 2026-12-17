@@ -1,5 +1,6 @@
 use crate::component::Files;
 use crate::matching::{Group, Kind, Member, Tier};
+use crate::unused::Found;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -249,6 +250,51 @@ pub fn text(
             .expect("writing to a String");
     }
     out
+}
+
+pub fn unused_text(root: &str, found: &Found, budget: Option<usize>) -> String {
+    let size = |start: usize, end: usize| end - start + 1;
+    let lines: usize = found.items.iter().map(|i| size(i.start, i.end)).sum();
+    let mut out = format!(
+        "# lyrebird {VERSION} unused {root}: {} functions, ~{lines} lines that nothing in this repo refers to. Callers outside it are not checked.\n",
+        found.items.len()
+    );
+    if found.library {
+        out.push_str("# This is a library, so outside code may call any of these.\n");
+    }
+    for (shown, item) in found.items.iter().enumerate() {
+        let outside = match item.outside {
+            true => " (may be called from outside)",
+            false => "",
+        };
+        let entry = format!(
+            "{}:{}-{} {}{outside}\n",
+            item.path, item.start, item.end, item.name
+        );
+        if budget.is_some_and(|limit| out.len() + entry.len() + NOTE_RESERVE > limit) {
+            let left = &found.items[shown..];
+            let lines: usize = left.iter().map(|i| size(i.start, i.end)).sum();
+            writeln!(
+                out,
+                "# omitted {} (~{lines} lines); use --all or a larger --budget",
+                left.len()
+            )
+            .expect("writing to a String");
+            break;
+        }
+        out.push_str(&entry);
+    }
+    out
+}
+
+pub fn unused_json(root: &str, found: &Found) -> String {
+    serde_json::json!({
+        "version": VERSION,
+        "root": root,
+        "library": found.library,
+        "items": found.items,
+    })
+    .to_string()
 }
 
 pub fn compare(before: &Report, after: &Report) -> Result<String, String> {
