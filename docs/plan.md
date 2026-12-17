@@ -43,6 +43,28 @@ Most misses at medium and heavy are small functions (under 60 tokens), which car
 
 Showing every weak match instead of at most two raised Snipe-IT to 90 caught, but output to 32% of commits. Repeated edits include clean-ups as well as fixes, and many are not in similar functions, so the catch rate understates how it does on copied code.
 
+## Trait moves
+
+Identical methods used to be priced badly. Small ones are under the matcher's evidence floor, so they showed only as repeated statements or not at all, and whole-function groups were charged nothing for what has to replace the copies.
+
+A move is only suggested when the copies have the same visibility and static-ness, resolve class names to the same imports, get no method of that name from another trait, and are not constructors, empty, or Eloquent relationships (including `$this->x()` where `x` is one). Moving into the parent class was tried and dropped: it gives the method to every other subclass, which broke a page in Snipe-IT.
+
+`spike/apply_traits.py` made every suggested move on throwaway copies, and each app's own checks were run before and after:
+
+| Project | Methods moved | Old estimate, same code | New estimate | Lines removed | Checks, new failures | Moved methods the tests ran |
+|---|---:|---:|---:|---:|---|---:|
+| Monica | 89 | 743 | 2,441 | 2,461 | PHPUnit: 0 | 89 |
+| Snipe-IT | 125 | 408 | 2,022 | 2,974 | PHPUnit, PHPStan: 0 | 64 |
+| Firefly III | 40 | 167 | 791 | 978 | PHPUnit, PHPStan, ESLint: 0 | 1 |
+| Koel | 9 | 4 | 67 | 33 | PHPUnit, PHPStan, vue-tsc, Vitest: 0 | 9 |
+| BookStack | 4 | 21 | 12 | 12 | PHPUnit, PHPStan, Jest, ESLint, tsc: 0 | 4 |
+
+Every class and trait touched also loads, which is where a name clash would be fatal. Pixelfed (49 methods) was only checked for syntax. Lines removed include the doc comments that go with each method, which the estimate does not count.
+
+- A green run proves only the methods the tests ran, so anyone applying a suggestion should still run static analysis.
+- Where the trait file goes is not the tool's advice. In `app/Features` it broke Monica, because Laravel Pennant loads every file there as a feature. A `Concerns` subfolder is safe.
+- A trait saving under five lines is not suggested. Some that remain are still trivial (`return true` in many classes, a one-line getter); they are correct and rank near the bottom.
+
 ## What the prototype taught
 
 1. **Near matching: overlapping token runs, not hashed subtrees.** Size-weighted subtree hashes found zero near matches in every app tried, because one edit changes every ancestor's hash. Runs of 5 tokens work.
@@ -66,6 +88,7 @@ One binary, used everywhere: by hand, by agents, on a cron, in CI.
 - `check` is the one agents run while writing code. `--fail` exits 1 when there is a match, for CI and hooks.
 - `check --changed` compares with the old contents of changed files, so a copy is still recognised after a big edit. A match is strong when it has every line the edit removed (names and values kept, variables blanked), or for a pure insertion the same two neighbouring lines. Comment, layout and variable-name edits are ignored. `--fail` only counts strong matches.
 - `scan` ranks by lines a merge would save. Passages: repeated lines, minus 4 for the new function and 1 per call, or 5 per call when the passage can return early, because every caller must then check and return. Functions: repeated lines x similarity, minus 3 per copy unless the structure is identical. The costs are estimates, checked by reading groups in a private Laravel app, Monica and Firefly III. About a quarter to a third of groups save nothing; text output only counts them. `related` groups are not hidden for saving nothing. Leaving a passage with `continue` or `break` is not counted as an early return, so those savings read high: 5 of 713 passages in the same three projects.
+- Identical PHP methods are priced as a trait instead: the repeated lines, minus 8 for the trait file, 1 per class for its `use`, and 1 per class in another namespace for the import. Methods held by the same classes share one trait. This replaces the groups made of the same code, and when a trait would save under five lines (the same floor as templates) they save nothing. See "Trait moves" below.
 - `compare` refuses reports from different versions, because what counts as removable can change.
 - `scan` stops at the budget (characters), then says how many groups were left out.
 
@@ -101,10 +124,11 @@ struct Language {            // a connector is data, not behaviour
     prepare: fn(&[u8]) -> Cow<[u8]>,      // blanks the other half of a Vue file so lines stay right
     imports: fn(&str) -> Vec<Import>,     // what a merge could take along
     reads: fn(&str, &[Import]) -> Reads,  // page state a piece of markup uses, which become props
+    traits: Option<ReadClasses>,          // classes and methods, where methods can be shared by a trait
 }
 ```
 
-    src/main.rs  language.rs  language/vue.rs  unit.rs  matching.rs  component.rs  changed.rs  report.rs    tests/fixtures/php/
+    src/main.rs  language.rs  language/php.rs  language/vue.rs  unit.rs  matching.rs  component.rs  traits.rs  changed.rs  report.rs    tests/fixtures/php/
 
 Crates: tree-sitter, tree-sitter-php, tree-sitter-typescript, tree-sitter-html, clap, serde, serde_json, ignore (respects .gitignore). No infrastructure, no AI calls.
 

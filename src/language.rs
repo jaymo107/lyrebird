@@ -1,10 +1,13 @@
+mod php;
 mod vue;
 
+use crate::unit::Class;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::Path;
 
 pub type ChildOf = (&'static str, &'static str);
+pub type ReadClasses = fn(tree_sitter::Node, &[u8]) -> Vec<Class>;
 
 pub struct Language {
     pub id: u64,
@@ -31,6 +34,8 @@ pub struct Language {
     pub prepare: fn(&[u8]) -> Cow<[u8]>,
     pub imports: fn(&str) -> Vec<Import>,
     pub reads: fn(&str, &[Import]) -> Reads,
+    /// Reads a file's classes, in a language whose classes can share methods through a trait.
+    pub traits: Option<ReadClasses>,
 }
 
 impl Language {
@@ -98,6 +103,7 @@ fn php() -> Language {
         prepare: |source| Cow::Borrowed(source),
         imports: |_| Vec::new(),
         reads: |_, _| Reads::default(),
+        traits: Some(php::classes),
     }
 }
 
@@ -161,6 +167,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
         prepare: |source| Cow::Borrowed(source),
         imports: |_| Vec::new(),
         reads: |_, _| Reads::default(),
+        traits: None,
     }
 }
 

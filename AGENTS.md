@@ -18,9 +18,10 @@ All four checks must be clean before you finish: build, test, clippy, `cargo fmt
 
 `main.rs` finds files, parses them on several threads and runs the commands. The data then flows one way:
 
-- `language.rs`: the connector. Lists which syntax nodes are functions, blocks, variables, literals and names. Everything language-specific belongs here and nowhere else. `language/vue.rs` holds the two Vue connectors, script and template, which blank out the other half so line numbers stay right.
+- `language.rs`: the connector. Lists which syntax nodes are functions, blocks, variables, literals and names. Everything language-specific belongs here and nowhere else. `language/vue.rs` holds the two Vue connectors, script and template, which blank out the other half so line numbers stay right. `language/php.rs` reads classes and their methods.
 - `unit.rs`: turns source into functions and blocks of statements, each as hashed tokens in two views: shape (names blanked) and names (kept).
 - `matching.rs`: weighs shared runs of tokens by rarity, decides exact / similar / related, and groups the results. Also finds repeated runs of statements.
+- `traits.rs`: prices identical methods as one trait, when that is safe.
 - `changed.rs`: `check --changed`. Reads the git diff, finds the functions you changed and which similar functions still have the old code.
 - `component.rs`: prices a template match as a new component, and folds template and script groups in the same files into one.
 - `report.rs`: ranks groups, drops repeats, writes text and JSON, compares reports.
@@ -46,6 +47,7 @@ Passing tests is not enough. Measure before and after on real code:
 3. `spike/plant_vue.py` is the same for Vue templates. Score it with the same `recall.sh`.
 4. `spike/compare_builds.py <old binary> <new binary> <dir>...` lists groups lost, added or reordered. Code groups should not change when you work on templates.
 5. Read a sample of real groups by hand, because finding more copies is easy if you also accept more noise.
+6. If you touch what is called a trait move, `spike/apply_traits.py` makes every suggested move on a throwaway copy of an app, so its tests and static analysis can judge the advice.
 
 Tune on one set of codebases and check on another. `docs/plan.md` has the figures to beat.
 

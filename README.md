@@ -48,6 +48,14 @@ lyrebird scan app
 
 Groups are ranked by roughly how many lines a merge would save, after the new function and its calls are added back. Loose matches count for less. Groups that would save nothing are only counted; `--all` lists them. `functions` are whole functions that match; `statements` are matching passages inside functions.
 
+PHP methods that are identical in several classes are priced as one trait that each of those classes uses, and methods held by the same classes go into the same trait. As with templates, a trait that would save fewer than five lines counts as saving nothing:
+
+```
+[9] functions x42, 6 lines each, ~182 removable, sim 1.00, identical, move into a trait used by 42 classes
+```
+
+It is only said when the syntax shows the move is safe: the copies have the same visibility and are all static or all not, their class names resolve to the same imports, no class already gets the method from a trait, and none is a constructor or an Eloquent relationship. It cannot see a framework that loads every file in a folder, so put the trait somewhere like a `Concerns` folder and run your tests and static analysis afterwards.
+
 In Vue templates, `elements` are whole blocks that match and `siblings` are repeated neighbours inside blocks that otherwise differ. When the same files share both template and script, they are listed once as `components`, with the line range of each part:
 
 ```
@@ -137,13 +145,13 @@ Default settings, application code only, on a laptop:
 | Project | Functions | Lines | Groups found | Scan time |
 |---|---:|---:|---:|---:|
 | BookStack | 2,088 | 45,967 | 167 | 0.1s |
-| Koel | 2,623 | 49,231 | 142 | 0.2s |
-| Pixelfed | 4,599 | 137,583 | 766 | 0.8s |
-| Firefly III | 4,876 | 165,028 | 1,174 | 0.6s |
-| Snipe-IT | 6,153 | 188,568 | 1,037 | 0.9s |
+| Koel | 2,623 | 49,231 | 146 | 0.2s |
+| Pixelfed | 4,599 | 137,583 | 770 | 0.8s |
+| Firefly III | 4,876 | 165,028 | 1,187 | 0.6s |
+| Snipe-IT | 6,153 | 188,568 | 1,067 | 0.9s |
 | Nextcloud apps | 9,206 | 249,555 | 1,012 | 0.9s |
-| Monica | 9,757 | 204,840 | 958 | 0.7s |
-| Laravel framework | 13,399 | 276,467 | 692 | 0.6s |
+| Monica | 9,757 | 204,840 | 980 | 0.7s |
+| Laravel framework | 13,399 | 276,467 | 701 | 0.6s |
 | Magento 2 | 40,866 | 1,170,947 | 3,370 | 2.3s |
 
 Whatever the size of the project, the default report stays under 8,000 characters, with the biggest savings first. A group is a place to look, not proof that the code should be merged.

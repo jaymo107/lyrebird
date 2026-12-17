@@ -36,16 +36,38 @@ pub struct Block {
     pub statements: Vec<Statement>,
 }
 
+/// A class, trait or enum, with names written out in full.
+pub struct Class {
+    pub file: usize,
+    pub name: String,
+    pub extends: Option<String>,
+    pub uses: Vec<String>,
+    pub methods: Vec<Method>,
+}
+
+pub struct Method {
+    pub name: String,
+    pub lines: (usize, usize),
+    /// Equal for methods with the same code; `None` when the method cannot be moved.
+    pub identity: Option<u64>,
+    pub modifiers: String,
+    pub refers_to: Vec<String>,
+    pub calls_on_this: Vec<String>,
+    pub relation: bool,
+}
+
 #[derive(Default)]
 pub struct Parsed {
     pub functions: Vec<Function>,
     pub blocks: Vec<Block>,
+    pub classes: Vec<Class>,
 }
 
 impl Parsed {
     pub fn extend(&mut self, other: Parsed) {
         self.functions.extend(other.functions);
         self.blocks.extend(other.blocks);
+        self.classes.extend(other.classes);
     }
 }
 
@@ -85,6 +107,13 @@ pub fn parse(language: &Language, source: &[u8], file: usize) -> Parsed {
             "",
             &mut parsed,
         );
+        if let Some(classes) = language.traits {
+            parsed.classes = classes(tree.root_node(), source);
+            parsed
+                .classes
+                .iter_mut()
+                .for_each(|class| class.file = file);
+        }
     }
     parsed
 }

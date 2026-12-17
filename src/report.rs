@@ -80,6 +80,11 @@ pub fn describe(group: &mut Group, sources: &mut Files) {
         group.differs = format!("{}, {}", half("template", true), half("script", false));
         return;
     }
+    // Its members can be different methods, which would otherwise be compared word by word.
+    if group.trait_classes.is_some() {
+        group.differs = "identical".to_string();
+        return;
+    }
     group.differs = if group.similarity < 1.0 {
         "structure differs".to_string()
     } else {
@@ -119,20 +124,25 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
     } else {
         ""
     };
+    let advice = group.trait_classes.map_or_else(String::new, |classes| {
+        format!(", move into a trait used by {classes} classes")
+    });
     let mut out = format!(
-        "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}\n",
+        "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}{advice}\n",
         group.kind.name(),
         match group.kind {
             Kind::Components => group.files().len(),
-            _ => group.members.len(),
+            _ => group.trait_classes.unwrap_or(group.members.len()),
         },
         group.lines,
         group.removable,
         group.similarity,
         group.differs,
     );
+    // A trait can hold several methods of one class, which share a line.
     match group.kind {
         Kind::Components => component_lines(&mut out, &group.members, cap),
+        _ if group.trait_classes.is_some() => component_lines(&mut out, &group.members, cap),
         _ => member_lines(&mut out, &group.members.iter().collect::<Vec<_>>(), cap),
     }
     out

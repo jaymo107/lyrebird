@@ -203,6 +203,7 @@ pub fn templates() -> Language {
         headers: &["start_tag", "self_closing_tag", "end_tag"],
         fixed: &["tag_name", "attribute_name", "end_tag"],
         slots: &["#", "v-slot"],
+        traits: None,
         markup: true,
         prepare: template_only,
         imports,
