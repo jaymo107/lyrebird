@@ -115,12 +115,16 @@ def place(group):
 
 def uncovered(groups, others):
     """Groups that no single group on the other side holds more than half of."""
+    same = {place(other) for other in others}
     lines = [covered_lines(other) for other in others]
-    return [
-        group
-        for group in groups
-        if not any(len(covered_lines(group) & other) * 2 > len(covered_lines(group)) for other in lines)
-    ]
+    found = []
+    for group in groups:
+        if place(group) in same:
+            continue
+        own = covered_lines(group)
+        if not any(len(own & other) * 2 > len(own) for other in lines):
+            found.append(group)
+    return found
 
 
 def described(group):
@@ -164,7 +168,7 @@ def compare_unused(old, new):
 
 def compare(old, new, sets):
     for project in projects(sets):
-        print(project["name"])
+        print(project["name"], flush=True)
         for command, differences in ((scan, compare_scan), (unused, compare_unused)):
             (before, why_not), (after, or_why) = command(old, project), command(new, project)
             if before and after:
