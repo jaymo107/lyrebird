@@ -114,9 +114,9 @@ Util/HtmlContentFilter.php:174-182 HtmlContentFilter::removeScriptsFromDocument
 
 It lists PHP methods and functions whose name is written nowhere else in the repository, longest first. It reads PHP only for now, and needs Git.
 
-The check is generous on purpose. A mention in any file Git tracks or would add counts: code, tests, strings, Blade, YAML, JSON. `user-card`, `user_card` and `UserCard` are the same name, comments do not count, and the top-level `vendor/` folder is left out. It also leaves alone what something may call without naming it: framework patterns (`scope*`, `get*Attribute`, `handle`, `on*` and others), every method but private ones in a class that directly extends one from a dependency, accessors of a property, names a file builds from a string, classes that meet an interface from outside, and folders such as `database/`, `config/` and `Listeners/`.
+The check is generous on purpose. A mention in any file Git tracks or would add counts: code, tests, strings, Blade, YAML, JSON. `user-card`, `user_card` and `UserCard` are the same name, comments do not count, and the top-level `vendor/` folder is left out. It also leaves alone what something may call without naming it: framework patterns (`scope*`, `get*Attribute`, `handle`, `on*` and others), the methods Laravel, its first-party packages, Livewire and Filament call, accessors of a property, names a file builds from a string, classes built on anything else from a dependency, and folders such as `database/`, `config/` and `Listeners/`.
 
-**It is not a list of code that is safe to delete.** Plugins, modules and other repositories may call these, and Lyrebird cannot see them. Items under `lib/public`, `modules/` and `extensions/` are marked `(may be called from outside)`, and a Composer library gets a warning. It does not read `vendor/`, so a hook in a trait, or one inherited through your own base class (Filament widgets, queue jobs, Eloquent models), can be listed although the framework calls it. Check before you delete.
+**It is not a list of code that is safe to delete.** Plugins, modules and other repositories may call these, and Lyrebird cannot see them. Items under `lib/public`, `modules/` and `extensions/` are marked `(may be called from outside)`, and a Composer library gets a warning. It does not read `vendor/`: what the frameworks call comes from a list built into Lyrebird, and a hook that another package calls, or a route name it builds at run time, can be listed although it is called. Check before you delete.
 
 `--budget`, `--all` and `--json` work as for `scan`.
 
@@ -180,15 +180,15 @@ Whatever the size of the project, the default report stays under 8,000 character
 
 | Project | Methods and functions listed | Lines | Time |
 |---|---:|---:|---:|
-| BookStack | 11 | 69 | 0.6s |
-| Koel | 3 | 12 | 0.5s |
-| Monica | 8 | 43 | 2.6s |
-| Firefly III | 21 | 312 | 0.7s |
-| Snipe-IT | 30 | 298 | 2.9s |
-| Pixelfed | 62 | 655 | 1.2s |
-| Nextcloud server | 58 | 496 | 3.6s |
+| BookStack | 10 | 62 | 0.6s |
+| Koel | 2 | 8 | 0.5s |
+| Monica | 9 | 47 | 2.6s |
+| Firefly III | 23 | 320 | 0.7s |
+| Snipe-IT | 33 | 328 | 2.9s |
+| Pixelfed | 61 | 641 | 1.2s |
+| Nextcloud server | 59 | 499 | 3.6s |
 
-On nine Laravel apps that played no part in the rules, 69 of 74 sampled items (93%) really were not referred to. All the wrong ones were framework hooks. Symfony has had less testing. See [docs/plan.md](docs/plan.md#unused-code).
+On eleven Laravel apps that played no part in the rules, 61 of 65 sampled items (94%) really were not referred to. Two earlier sets of ten apps scored 88% and 83% and were then used to fix the rules; apps that other repositories plug into do worst. Symfony has had less testing. See [docs/plan.md](docs/plan.md#unused-code).
 
 ### Missed copies
 

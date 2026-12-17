@@ -1,5 +1,6 @@
 //! What a class holds, and what decides whether a method can move into a trait.
 
+pub mod frameworks;
 pub mod unused;
 
 use crate::unit::{Class, Method, fold};

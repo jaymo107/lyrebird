@@ -2779,6 +2779,367 @@ fn unused_leaves_alone_what_a_framework_or_string_may_call() {
 }
 
 #[test]
+fn unused_lists_a_models_own_methods_but_not_what_laravel_calls() {
+    let model = "use Illuminate\\Database\\Eloquent\\Model;\n\n";
+    let dir = unused_repo(
+        "unused-hooks-model",
+        &[
+            (
+                "app/Post.php",
+                class(
+                    &format!("{model}class Post extends Model"),
+                    &[
+                        public("getRouteKey"),
+                        public("reindex"),
+                        method("protected function tidyUp()"),
+                    ],
+                ),
+            ),
+            (
+                "app/BaseModel.php",
+                class(&format!("{model}class BaseModel extends Model"), &[]),
+            ),
+            (
+                "app/Order.php",
+                class(
+                    "class Order extends BaseModel",
+                    &[public("resolveRouteBinding"), public("recount")],
+                ),
+            ),
+            // The other ways of writing the same parent.
+            (
+                "app/Aliased.php",
+                class(
+                    "use Illuminate\\Database\\Eloquent\\Model as Eloquent;\n\nclass Aliased extends Eloquent",
+                    &[public("getKeyName"), public("aliasedOwn")],
+                ),
+            ),
+            (
+                "app/Partial.php",
+                class(
+                    "use Illuminate\\Database\\{Eloquent};\n\nclass Partial extends Eloquent\\Model",
+                    &[public("getTable"), public("partialOwn")],
+                ),
+            ),
+            (
+                "app/Written.php",
+                class(
+                    "class Written extends \\Illuminate\\Database\\Eloquent\\Model",
+                    &[public("toArray"), public("writtenOwn")],
+                ),
+            ),
+            // The app's own `Command` does not hide that this one is Laravel's, and Symfony's
+            // hooks come with it.
+            ("app/Bus/Command.php", class("class Command", &[])),
+            (
+                "app/Sync.php",
+                class(
+                    "use Illuminate\\Console\\Command;\n\nclass Sync extends Command",
+                    &[method("protected function interact()"), public("syncedOwn")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        [
+            "Aliased::aliasedOwn",
+            "Order::recount",
+            "Partial::partialOwn",
+            "Post::reindex",
+            "Post::tidyUp",
+            "Sync::syncedOwn",
+            "Written::writtenOwn"
+        ]
+    );
+}
+
+#[test]
+fn unused_knows_a_traits_hooks_from_the_classes_that_use_it() {
+    let dir = unused_repo(
+        "unused-hooks-trait",
+        &[
+            (
+                "app/HasWidgets.php",
+                class(
+                    "trait HasWidgets",
+                    &[public("getHeaderWidgets"), public("widgetRows")],
+                ),
+            ),
+            (
+                "app/ListOrders.php",
+                class(
+                    "use Filament\\Resources\\Pages\\ListRecords;\n\nclass ListOrders extends ListRecords",
+                    &["    use HasWidgets;\n".to_string()],
+                ),
+            ),
+            (
+                "app/Retries.php",
+                class(
+                    "trait Retries",
+                    &[public("retryUntil"), public("retryNote")],
+                ),
+            ),
+            (
+                "app/Ship.php",
+                class(
+                    "use Illuminate\\Contracts\\Queue\\ShouldQueue;\n\nclass Ship implements ShouldQueue",
+                    &["    use Retries;\n".to_string()],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        ["HasWidgets::widgetRows", "Retries::retryNote"]
+    );
+}
+
+#[test]
+fn unused_knows_laravels_own_packages_and_phps_interfaces() {
+    let dir = unused_repo(
+        "unused-hooks-first-party",
+        &[(
+            "app/User.php",
+            class(
+                "use Illuminate\\Foundation\\Auth\\User as Authenticatable;\nuse Laravel\\Sanctum\\HasApiTokens;\n\nclass User extends Authenticatable implements \\JsonSerializable",
+                &[
+                    "    use HasApiTokens;\n".to_string(),
+                    public("jsonSerialize"),
+                    public("currentAccessToken"),
+                    public("ownMethod"),
+                ],
+            ),
+        )],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["User::ownMethod"]);
+}
+
+#[test]
+fn unused_still_skips_a_class_with_a_parent_it_does_not_know() {
+    let dir = unused_repo(
+        "unused-hooks-unknown",
+        &[
+            // A third-party package may call anything, so knowing `Model` is not enough.
+            (
+                "app/Post.php",
+                class(
+                    "use Illuminate\\Database\\Eloquent\\Model;\nuse Spatie\\MediaLibrary\\InteractsWithMedia;\n\nclass Post extends Model",
+                    &[
+                        "    use InteractsWithMedia;\n".to_string(),
+                        public("searchShape"),
+                    ],
+                ),
+            ),
+            // Nova's `Resource` is not Filament's.
+            (
+                "app/Invoice.php",
+                class(
+                    "use Laravel\\Nova\\Resource;\n\nclass Invoice extends Resource",
+                    &[public("invoiceCards")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), Vec::<String>::new());
+}
+
+#[test]
+fn unused_reads_a_repository_that_declares_a_framework_type_as_its_own() {
+    let dir = unused_repo(
+        "unused-hooks-own",
+        &[
+            (
+                "src/Command.php",
+                class("namespace Illuminate\\Console;\n\nclass Command", &[]),
+            ),
+            (
+                "src/Sync.php",
+                class(
+                    "use Illuminate\\Console\\Command;\n\nclass Sync extends Command",
+                    &[public("interact")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Sync::interact"]);
+}
+
+#[test]
+fn unused_leaves_alone_hooks_called_under_a_built_name() {
+    let dir = unused_repo(
+        "unused-hooks-built",
+        &[
+            // Livewire and Filament put the trait's own name on the hook's.
+            (
+                "app/SendsMail.php",
+                class(
+                    "trait SendsMail",
+                    &[
+                        public("hydrateSendsMail"),
+                        public("renderingSendsMail"),
+                        public("queryStringSendsMail"),
+                        public("getSendsMailForms"),
+                        public("hydrateSomethingElse"),
+                    ],
+                ),
+            ),
+            (
+                "app/PostObserver.php",
+                class(
+                    "class PostObserver",
+                    &[public("forceDeleted"), public("auditTrail")],
+                ),
+            ),
+            // Not an observer, so nothing calls a method for being named after a model event.
+            ("app/Bin.php", class("class Bin", &[public("restoring")])),
+            (
+                "app/StripeController.php",
+                class(
+                    "use Laravel\\Cashier\\Http\\Controllers\\WebhookController;\n\nclass StripeController extends WebhookController",
+                    &[
+                        method("protected function handleCheckoutSessionCompleted()"),
+                        method("protected function lineItems()"),
+                    ],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        [
+            "Bin::restoring",
+            "PostObserver::auditTrail",
+            "SendsMail::hydrateSomethingElse",
+            "StripeController::lineItems"
+        ]
+    );
+}
+
+#[test]
+fn unused_sees_hooks_past_a_trait_a_second_package_folder_and_a_shared_name() {
+    let dir = unused_repo(
+        "unused-hooks-reach",
+        &[
+            // Livewire's property hooks, in a trait that only a component uses.
+            (
+                "app/Uploads.php",
+                class(
+                    "trait Uploads",
+                    &[public("updatedFormUploads"), public("uploadRows")],
+                ),
+            ),
+            (
+                "app/Editor.php",
+                class(
+                    "use Livewire\\Component;\n\nclass Editor extends Component",
+                    &["    use Uploads;\n".to_string()],
+                ),
+            ),
+            // `laravel/ui` keeps its login traits outside `src/`.
+            (
+                "app/Register.php",
+                class(
+                    "use Illuminate\\Foundation\\Auth\\RegistersUsers;\n\nclass Register",
+                    &[
+                        "    use RegistersUsers;\n".to_string(),
+                        public("showRegistrationForm"),
+                    ],
+                ),
+            ),
+            // The app's `Parser` is not the one its parent is built on.
+            (
+                "app/Modern.php",
+                class(
+                    "namespace App;\n\nuse Vendor\\Pdf\\Parser;\n\nclass Modern extends Parser",
+                    &[public("crossReference")],
+                ),
+            ),
+            (
+                "app/Compat/Parser.php",
+                class("namespace App\\Compat;\n\nclass Parser", &[]),
+            ),
+            // Written from inside the namespace, so this parent is the repository's own.
+            (
+                "app/Generated/Row.php",
+                class("namespace App\\Generated;\n\nclass Row", &[]),
+            ),
+            (
+                "app/Order.php",
+                class(
+                    "namespace App;\n\nclass Order extends Generated\\Row",
+                    &[public("orderTotal")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        ["Order::orderTotal", "Uploads::uploadRows"]
+    );
+}
+
+#[test]
+fn unused_reads_an_accessor_in_any_case_and_a_short_word_inside_a_name() {
+    let dir = unused_repo(
+        "unused-hooks-case",
+        &[
+            // PHP ignores capitals in method names, so Eloquent calls this for `->avatar`.
+            (
+                "app/Profile.php",
+                class(
+                    "class Profile",
+                    &[public("getAvatarattribute"), public("getAvatarPath")],
+                ),
+            ),
+            // Backpack builds `getSMSForm` out of the operation's name.
+            (
+                "app/SMSOperation.php",
+                class(
+                    "use Backpack\\CRUD\\HasForm;\n\ntrait SMSOperation",
+                    &[
+                        "    use HasForm;\n".to_string(),
+                        public("getSMSForm"),
+                        public("postSMSForm"),
+                        public("getFaxForm"),
+                        // Three letters at one end of a name are too little to go on.
+                        public("resendSMS"),
+                    ],
+                ),
+            ),
+            (
+                "app/routes.php",
+                "<?php\n\n$operation = 'SMS';\n".to_string(),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        [
+            "Profile::getAvatarPath",
+            "SMSOperation::getFaxForm",
+            "SMSOperation::resendSMS"
+        ]
+    );
+}
+
+#[test]
 fn unused_words_code_outside_callers_may_use() {
     let dir = unused_repo(
         "unused-outside",
