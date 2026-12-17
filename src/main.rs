@@ -3,6 +3,7 @@ mod component;
 mod language;
 mod matching;
 mod report;
+mod traits;
 mod unit;
 
 use clap::Parser;
@@ -239,6 +240,7 @@ fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> 
         .partition(|g| g.tier == Tier::Related);
     groups.extend(passages(corpus));
     groups.extend(related);
+    traits::reprice(&mut groups, &corpus.code.classes, &corpus.files);
     groups
 }
 

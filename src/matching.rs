@@ -98,6 +98,9 @@ pub struct Group {
     #[serde(default)]
     pub differs: String,
     pub members: Vec<Member>,
+    /// How many classes would use the trait, for identical methods that should move into one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trait_classes: Option<usize>,
     /// The template and script groups a component was put together from.
     #[serde(skip)]
     pub parts: Vec<Group>,
@@ -621,6 +624,7 @@ fn group(
         differs: String::new(),
         members,
         parts: Vec::new(),
+        trait_classes: None,
     }
 }
 

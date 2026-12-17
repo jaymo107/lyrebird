@@ -1139,7 +1139,9 @@ fn loose_function_matches_count_for_less_than_exact_ones() {
     std::fs::remove_dir_all(dir).unwrap();
     let exact = &report["groups"][0];
     assert_eq!(exact["kind"], "functions");
-    assert_eq!(exact["removable"], exact["lines"]);
+    // Not discounted for being loose: only the trait and its two `use` lines come off.
+    let lines = exact["lines"].as_u64().unwrap();
+    assert_eq!(exact["removable"], lines - 10);
 }
 
 #[test]
@@ -2180,4 +2182,251 @@ fn only_real_script_tags_start_vue_code() {
         );
         assert_eq!(report["groups"][0]["differs"], "identical", "{name}");
     }
+}
+
+// Ten lines, so three copies save 2 x 10 = 20 and a trait for them costs 8 + 3 = 11.
+const LABEL: &str = "    public function label($user)
+    {
+        $first = trim($user->first);
+        $last = trim($user->last);
+        $name = $first.' '.$last;
+        if ($name === ' ') {
+            return 'Nobody';
+        }
+        return strtoupper($name);
+    }
+";
+
+fn class_of(namespace: &str, class: &str, head: &str, body: &str) -> String {
+    format!("<?php\n\nnamespace {namespace};\n\n{head}\nclass {class}\n{{\n{body}}}\n")
+}
+
+/// Classes A, B and C in `App`, each holding `method`.
+fn holders(method: &str) -> Vec<(String, String)> {
+    ["A", "B", "C"]
+        .map(|class| (format!("{class}.php"), class_of("App", class, "", method)))
+        .into()
+}
+
+fn scanned(name: &str, files: &[(String, String)]) -> (Value, String) {
+    let dir = temp_dir(name);
+    for (file, contents) in files {
+        write(&dir, file, contents);
+    }
+    let report = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    let out = text(&run_in(&["scan", "--all"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    (report, out)
+}
+
+fn trait_groups(report: &Value) -> Vec<&Value> {
+    report["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|group| group["trait_classes"].is_u64())
+        .collect()
+}
+
+#[test]
+fn identical_methods_are_priced_as_a_trait() {
+    let (report, out) = scanned("trait", &holders(LABEL));
+    assert_eq!(report["groups"].as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(report["groups"][0]["removable"], 9, "{report}");
+    assert!(
+        out.contains("identical, move into a trait used by 3 classes"),
+        "{out}"
+    );
+    assert!(out.contains("  A.php:8-17 label\n"), "{out}");
+}
+
+#[test]
+fn a_class_in_another_namespace_costs_an_import() {
+    let mut files = holders(LABEL);
+    files[2].1 = class_of("App\\Other", "C", "", LABEL);
+    let (report, _) = scanned("trait-namespace", &files);
+    assert_eq!(report["groups"][0]["removable"], 8, "{report}");
+}
+
+#[test]
+fn a_method_too_small_for_the_matcher_is_still_found() {
+    let method = "    public function name()\n    {\n        return $this->name;\n    }\n";
+    let classes = ["A", "B", "C", "D", "E", "F"];
+    let files: Vec<(String, String)> = classes
+        .map(|class| (format!("{class}.php"), class_of("App", class, "", method)))
+        .into();
+    let (report, _) = scanned("trait-small", &files);
+    assert_eq!(trait_groups(&report).len(), 1, "{report}");
+    assert_eq!(
+        report["groups"][0]["removable"],
+        5 * 4 - (8 + 6),
+        "{report}"
+    );
+}
+
+#[test]
+fn methods_shared_by_the_same_classes_go_into_one_trait() {
+    // Each 8 lines: alone, one copy saved does not pay the 10 lines a trait costs.
+    let method = |name: &str| {
+        format!(
+            "    public function {name}($order)\n    {{\n        $lines = $order->{name}();\n        $total = $lines->sum('price');\n        $tax = $total * 0.2;\n        $order->save();\n        return $total + $tax;\n    }}\n"
+        )
+    };
+    let body = method("net") + &method("gross");
+    let files: Vec<(String, String)> = ["A", "B"]
+        .map(|class| (format!("{class}.php"), class_of("App", class, "", &body)))
+        .into();
+    let (report, out) = scanned("trait-shared", &files);
+    let groups = trait_groups(&report);
+    assert_eq!(groups.len(), 1, "{report}");
+    assert_eq!(groups[0]["removable"], 16 - 10, "{report}");
+    assert!(out.contains("x2, 16 lines each"), "{out}");
+    assert!(out.contains("  A.php:8-15 net, 16-23 gross\n"), "{out}");
+}
+
+#[test]
+fn a_trait_that_does_not_pay_is_not_suggested() {
+    let files: Vec<(String, String)> = holders(LABEL).into_iter().take(2).collect();
+    let (report, out) = scanned("two-copies", &files);
+    assert!(trait_groups(&report).is_empty(), "{report}");
+    // 10 lines saved against 8 + 2 to write the trait and use it.
+    assert_eq!(report["groups"][0]["removable"], 0, "{report}");
+    assert!(!out.contains("trait"), "{out}");
+}
+
+#[test]
+fn a_trait_saving_under_five_lines_is_not_suggested() {
+    // Two copies of an L line method save L and cost 10.
+    for (entries, removable) in [(9, 0), (10, 5)] {
+        // One statement, so there is nothing repeated inside the method.
+        let body: String = (0..entries)
+            .map(|entry| format!("            'part{entry}' => $order->part{entry},\n"))
+            .collect();
+        let method = format!(
+            "    public function sum($order)\n    {{\n        return [\n{body}        ];\n    }}\n"
+        );
+        let files: Vec<(String, String)> = holders(&method).into_iter().take(2).collect();
+        let (report, _) = scanned(&format!("floor-{entries}"), &files);
+        assert_eq!(
+            report["groups"][0]["removable"], removable,
+            "{entries}: {report}"
+        );
+        assert_eq!(
+            trait_groups(&report).len(),
+            usize::from(removable > 0),
+            "{report}"
+        );
+    }
+}
+
+#[test]
+fn only_safe_copies_are_called_a_trait_move() {
+    let with = |method: &str| holders(method);
+    let edited = |at: usize, contents: String| {
+        let mut files = holders(LABEL);
+        files[at].1 = contents;
+        files
+    };
+    let changed =
+        |from: &str, to: &str| edited(2, class_of("App", "C", "", &LABEL.replace(from, to)));
+    let building = LABEL.replace("return 'Nobody';", "return new Guest();");
+    let mut imported = holders(&building);
+    imported[2].1 = class_of("App", "C", "use App\\Other\\Guest;\n", &building);
+    let mut elsewhere = holders(&building);
+    elsewhere[2].1 = class_of("App\\Other", "C", "", &building);
+    let mut clashing = edited(
+        2,
+        class_of("App", "C", "", &format!("    use Shouts;\n\n{LABEL}")),
+    );
+    clashing.push((
+        "Shouts.php".to_string(),
+        "<?php\n\nnamespace App;\n\ntrait Shouts\n{\n    public function label($user)\n    {\n        return 'HEY';\n    }\n}\n"
+            .to_string(),
+    ));
+    let logs =
+        "    public function logs()\n    {\n        return $this->hasMany(Log::class);\n    }\n";
+    let chaining = LABEL.replace(
+        "return strtoupper($name);",
+        "return $this->logs()->where('by', $name);",
+    );
+    let mut inherited: Vec<(String, String)> = ["A", "B", "C"]
+        .map(|class| {
+            (
+                format!("{class}.php"),
+                format!(
+                    "<?php\n\nnamespace App;\n\nclass {class} extends Model\n{{\n{chaining}}}\n"
+                ),
+            )
+        })
+        .into();
+    inherited.push(("Model.php".to_string(), class_of("App", "Model", "", logs)));
+    let anonymous: Vec<(String, String)> = ["A", "B", "C"]
+        .map(|class| {
+            (
+                format!("{class}.php"),
+                format!("<?php\n\nreturn new class\n{{\n{LABEL}}};\n"),
+            )
+        })
+        .into();
+    for (name, files) in [
+        (
+            "visibility",
+            changed("public function", "protected function"),
+        ),
+        (
+            "static",
+            changed("public function", "public static function"),
+        ),
+        ("another-import", imported),
+        ("another-namespace", elsewhere),
+        ("name-from-a-trait", clashing),
+        (
+            "constructor",
+            with(&LABEL.replace("label(", "__construct(")),
+        ),
+        (
+            "relation",
+            with(&LABEL.replace(
+                "return strtoupper($name);",
+                "return $this->belongsTo(User::class, $name);",
+            )),
+        ),
+        (
+            "relation-return-type",
+            with(&LABEL.replace("label($user)", "label($user): HasMany")),
+        ),
+        ("relation-chain", with(&format!("{chaining}{logs}"))),
+        ("inherited-relation-chain", inherited),
+        ("anonymous-class", anonymous),
+    ] {
+        let (report, _) = scanned(&format!("unsafe-{name}"), &files);
+        assert!(
+            trait_groups(&report).iter().all(|group| group["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|member| member["name"] == "logs")),
+            "{name}: {report}"
+        );
+    }
+}
+
+#[test]
+fn typescript_methods_are_not_called_a_trait_move() {
+    let method = LABEL
+        .replace("public function label($user)", "label($user)")
+        .replace('$', "")
+        .replace("->", ".")
+        .replace(".' '.", " + ' ' + ");
+    let files: Vec<(String, String)> = ["A", "B", "C"]
+        .map(|class| {
+            (
+                format!("{class}.ts"),
+                format!("class {class} {{\n{method}}}\n"),
+            )
+        })
+        .into();
+    let (report, _) = scanned("trait-typescript", &files);
+    assert!(!report["groups"].as_array().unwrap().is_empty(), "{report}");
+    assert!(trait_groups(&report).is_empty(), "{report}");
 }

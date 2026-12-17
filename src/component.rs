@@ -11,7 +11,7 @@ const PROPS_LINES: usize = 2;
 const IMPORT_LINES: usize = 1;
 const PROPS_ON_ONE_LINE: usize = 2;
 // Of 25 listed groups below this, read by hand in eight projects, none was worth merging.
-const LEAST_SAVING: usize = 5;
+pub const LEAST_SAVING: usize = 5;
 const SHORTEST_STRETCH: usize = 8;
 const ALIGNED_AT_MOST: usize = 4_000_000;
 
@@ -120,6 +120,7 @@ impl<'a> Files<'a> {
                 .cloned()
                 .collect(),
             parts: Vec::new(),
+            trait_classes: None,
         };
         self.price(&mut group);
         group.removable > 0
@@ -225,6 +226,7 @@ fn component(ranked: Vec<Group>) -> Group {
         differs: String::new(),
         members,
         parts,
+        trait_classes: None,
     }
 }
 
