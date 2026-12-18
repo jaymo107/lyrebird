@@ -79,6 +79,7 @@ pub fn mark_unused(groups: &mut [Group], items: &[Unused]) {
 pub fn drop_repeated(groups: &mut Vec<Group>) {
     let mut files: HashMap<String, usize> = HashMap::new();
     let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut rescued: HashSet<(usize, usize)> = HashSet::new();
     let mut kept = 0;
     groups.retain(|group| {
         let mut lines: HashSet<(usize, usize)> = HashSet::new();
@@ -91,7 +92,7 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
                 .collect();
             let listed = own
                 .iter()
-                .filter(|line| listed_in.contains_key(line))
+                .filter(|line| listed_in.contains_key(line) || rescued.contains(line))
                 .count();
             if listed * 2 <= own.len() {
                 new_lines = new_lines.max(own.len() - listed);
@@ -106,8 +107,13 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
         {
             *shared.entry(*earlier).or_default() += 1;
         }
-        if new_lines < NEW_COPY_LINES && shared.values().any(|count| count * 2 > lines.len()) {
-            return false;
+        if shared.values().any(|count| count * 2 > lines.len()) {
+            // A rescued group claims no lines for later groups, so it never hides one.
+            let rescue = new_lines >= NEW_COPY_LINES;
+            if rescue {
+                rescued.extend(lines);
+            }
+            return rescue;
         }
         for line in lines {
             listed_in.entry(line).or_default().push(kept);
