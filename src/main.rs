@@ -60,6 +60,9 @@ enum Command {
         /// How loose a match may be
         #[arg(long, value_enum, default_value = "similar")]
         level: Tier,
+        /// Do not mark copies that nothing refers to (saves reading the whole repository again)
+        #[arg(long)]
+        no_unused: bool,
     },
     /// Is there already something like this?
     Check {
@@ -282,6 +285,7 @@ fn scan(
     budget: Option<usize>,
     json: bool,
     level: Tier,
+    mark_unused: bool,
 ) -> Result<(), String> {
     let languages = language::all();
     let root = canonical(root)?;
@@ -308,7 +312,20 @@ fn scan(
         }
         groups
     };
-    let groups = build(level);
+    let mut groups = build(level);
+    let in_unused_language = |member: &Member| {
+        language::for_path(&languages, Path::new(&member.path))
+            .any(|language| language.declarations.is_some())
+    };
+    if mark_unused
+        && groups
+            .iter()
+            .any(|group| group.members.iter().any(in_unused_language))
+        && let Ok(found) = unused::find(&languages, &root)
+        && !found.library
+    {
+        report::mark_unused(&mut groups, &found.items);
+    }
     let more = level.next().map(|next| {
         (
             next,
@@ -497,7 +514,15 @@ fn run(command: Command) -> Result<ExitCode, String> {
             all,
             json,
             level,
-        } => scan(&path, only, (!all).then_some(budget), json, level)?,
+            no_unused,
+        } => scan(
+            &path,
+            only,
+            (!all).then_some(budget),
+            json,
+            level,
+            !no_unused,
+        )?,
         Command::Check {
             files,
             changed,

@@ -192,7 +192,7 @@ After the change the default report drops from 21 to 10 groups on Firefly III, a
 
 One binary, used everywhere: by hand, by agents, on a cron, in CI.
 
-    lyrebird scan [path] [--only app/Actions] [--budget 8000] [--all] [--json]   what is duplicated here?
+    lyrebird scan [path] [--only app/Actions] [--budget 8000] [--all] [--json] [--no-unused]   what is duplicated here?
     lyrebird check <file>... [--root .] [--fail]                                 is there already something like this?
     lyrebird check --changed[=BASE] [--root .] [--fail]                          which copies did I not change?
     lyrebird compare before.json after.json                                      did it go down? (totals only)
@@ -313,6 +313,8 @@ Known TypeScript noise: runs of unrelated constants (`const A = 1; const B = 2;`
 
 Frameworks: rarity weighting already plays down each repo's own boilerplate. Add framework tuning only where measurements show noise it does not handle.
 
+**Delete, don't merge in `scan`.** `scan` calls `unused` once, when a listed group has a PHP member, and marks each member inside an unused item (a method, or a method of an unused class) with `(unused)`, plus one line per affected group. Items `unused` flags as possibly called from outside, and libraries, are not marked. Ranking and prices do not change, so a group whose copies are all unused is still priced as a merge, not as deleting every copy. On the 22 projects of `tune`, `check` and `clean5` the old and new output differed only by those lines. It reads the repository a second time, which cost 0.1 to 2.5s on projects without `vendor/`. With `vendor/` installed it cost 5s more on Pixelfed (1.0s to 6.2s) and 15 to 25s more on Invoice Ninja (2.8s to 18 to 37s). `--no-unused` skips it and gives the old speed (Pixelfed 2.7 CPU seconds against 24 with it, Invoice Ninja 7.2 against 85, measured on a busy machine). Eight marked members hand-read on Pixelfed and Invoice Ninja were all unreferenced.
+
 Known limits: same behaviour written differently is not found (needs embeddings, left out). Very short functions carry too little evidence.
 
 ## Next
@@ -324,10 +326,9 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 5. A repeatable benchmark over pinned public projects: planted copies, hand labels and real merges, compared between two builds, so a change to matching shows at once whether it helped.
 
 Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods, functions and classes are done, and Laravel is the supported case (about 92% on apps nobody had read).
-1. Say "delete, don't merge" in `scan` when a copy is unused.
-2. Vue components.
-3. TypeScript and JavaScript exports, after comparing with knip. Read `node_modules` the way `vendor/` is read.
-4. Symfony, Yii and other non-Laravel PHP, deferred because nobody here uses them. Non-Laravel apps scored 66%, short of the 90% bar. Do the fresh held-back test of the current build first, on 6 to 8 apps never used (the Twig fix has none), then in this order, each with tests and measured on the tuned and held-back sets:
+1. Vue components.
+2. TypeScript and JavaScript exports, after comparing with knip. Read `node_modules` the way `vendor/` is read.
+3. Symfony, Yii and other non-Laravel PHP, deferred because nobody here uses them. Non-Laravel apps scored 66%, short of the 90% bar. Do the fresh held-back test of the current build first, on 6 to 8 apps never used (the Twig fix has none), then in this order, each with tests and measured on the tuned and held-back sets:
    - A built name applied across packages: `Bundle` builds `FooExtension` for a class whose parent chain meets another package, so the gate must follow a package's own dependencies, not only the packages on the chain.
    - Reflection dispatch: `get_class_methods(X::class)` plus a call by name means every method of `X` is called.
    - Attributes the framework looks up (`#[AsEventListener]` and its `on*` methods), learned from `vendor/` and not from a list.

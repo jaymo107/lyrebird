@@ -4262,3 +4262,106 @@ fn unused_leaves_alone_a_getter_a_template_reads_as_a_property() {
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(listed_unused(&output), ["Cart::getSecret"]);
 }
+
+fn priced(name: &str, thing: &str) -> String {
+    format!(
+        "    public function {name}(${thing})\n    {{\n        $weight = ${thing}->getWeight();\n        $base = $weight * 2;\n        if ($base < 10) {{\n            $base = 10;\n        }}\n        $fee = ${thing}->zone() * 3;\n        $total = $base + $fee;\n        return round($total, 2);\n    }}\n"
+    )
+}
+
+/// Two classes whose methods are copies of each other. `callers` is the code that uses them.
+fn copies_repo(name: &str, callers: &str) -> std::path::PathBuf {
+    unused_repo_of_methods(
+        name,
+        &[
+            (
+                "app/Parcel.php",
+                class("class Parcel", &[priced("priceFor", "parcel")]),
+            ),
+            (
+                "app/Crate.php",
+                class("class Crate", &[priced("costOf", "crate")]),
+            ),
+            ("app/run.php", format!("<?php\n\n{callers}\n")),
+        ],
+    )
+}
+
+#[test]
+fn scan_says_to_delete_a_copy_nothing_refers_to() {
+    let dir = copies_repo("scan-delete-some", "(new Parcel)->priceFor($p);");
+    let plain = text(&run_in(&["scan"], &dir));
+    let json: Value = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    let block: Vec<&str> = plain.lines().skip(1).take(4).collect();
+    assert_eq!(
+        block[1..],
+        [
+            "  nothing in this repo refers to 1 of 2: delete those, don't merge",
+            "  app/Crate.php:5-15 costOf (unused)",
+            "  app/Parcel.php:5-15 priceFor",
+        ],
+        "{plain}"
+    );
+    let members = json["groups"][0]["members"].as_array().unwrap();
+    assert_eq!(members[0]["unused"], true, "{json}");
+    assert!(members[1].get("unused").is_none(), "{json}");
+}
+
+#[test]
+fn scan_says_to_delete_when_every_copy_is_unused() {
+    let dir = copies_repo("scan-delete-all", "");
+    let plain = text(&run_in(&["scan"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(
+        plain.contains("  nothing in this repo refers to any copy: delete, don't merge\n"),
+        "{plain}"
+    );
+    assert_eq!(plain.matches("(unused)").count(), 2, "{plain}");
+}
+
+#[test]
+fn scan_adds_nothing_when_every_copy_is_used() {
+    let dir = copies_repo(
+        "scan-delete-none",
+        "(new Parcel)->priceFor($p);\n(new Crate)->costOf($c);",
+    );
+    let plain = text(&run_in(&["scan"], &dir));
+    let json = text(&run_in(&["scan", "--json"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(plain.contains("[1] functions x2"), "{plain}");
+    assert!(!plain.contains("unused"), "{plain}");
+    assert!(!json.contains("unused"), "{json}");
+}
+
+#[test]
+fn scan_works_outside_a_git_repository() {
+    let dir = temp_dir("scan-delete-no-git");
+    write(
+        &dir,
+        "Parcel.php",
+        &class("class Parcel", &[priced("priceFor", "parcel")]),
+    );
+    write(
+        &dir,
+        "Crate.php",
+        &class("class Crate", &[priced("costOf", "crate")]),
+    );
+    let output = run_in(&["scan"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(text(&output).contains("[1] functions x2"));
+    assert!(!text(&output).contains("unused"));
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn scan_no_unused_skips_the_check() {
+    let dir = copies_repo("scan-delete-opt-out", "(new Parcel)->priceFor($p);");
+    let plain = text(&run_in(&["scan", "--no-unused"], &dir));
+    let json = text(&run_in(&["scan", "--no-unused", "--json"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(plain.contains("[1] functions x2"), "{plain}");
+    assert!(!plain.contains("unused"), "{plain}");
+    assert!(!json.contains("unused"), "{json}");
+}
