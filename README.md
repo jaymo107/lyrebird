@@ -73,6 +73,7 @@ The saving for a template takes off the cost of the new component: its file, its
 | `--budget 8000` | Maximum characters of output |
 | `--all` | Show everything |
 | `--json` | Full report for scripts and for `compare` |
+| `--no-unused` | Do not mark copies that nothing refers to (below); saves the extra read |
 
 ### Is there already something like this?
 
@@ -117,6 +118,8 @@ It lists PHP classes, traits, interfaces, enums, methods and functions whose nam
 The check is generous on purpose. A mention in any file Git tracks or would add counts: code, tests, strings, Blade, YAML, JSON. `user-card`, `user_card` and `UserCard` are the same name, comments do not count, and the top-level `vendor/` folder is left out. It also leaves alone what something may call without naming it: accessors of a property, a getter a Twig template reads as a property, names a file builds from a string, classes built on anything else from a dependency, and folders such as `database/`, `config/` and `Listeners/`. For classes it also leaves alone commands, policies, tests, anything with an attribute, folders or namespaces the code searches, and families of classes that nothing names. If `vendor/` is installed, `unused` reads it, so a method the dependency declares counts as called and one it does not declare is listed; without it, a class built on a dependency is left alone.
 
 **It is not a list of code that is safe to delete.** Plugins, modules and other repositories may call these, and Lyrebird cannot see them. Items under `lib/public`, `modules/` and `extensions/` are marked `(may be called from outside)`, and a Composer library gets a warning. With `vendor/` installed (or the folder `composer.json` names as `vendor-dir`) it reads that to learn what the frameworks call, so there is no list to go out of date; without it, anything built on an outside parent is left alone. A hook that another repository calls, or a route name built at run time, can still be listed although it is called. Check before you delete.
+
+`scan` uses the same check, unless you pass `--no-unused`. When a PHP function in a group is one of these, its line ends in `(unused)` and the group gets one line, `nothing in this repo refers to 1 of 2: delete those, don't merge`, because merging code nobody calls is wasted work. It adds nothing for items marked `(may be called from outside)` or in a library, and it is skipped outside Git and when no group holds PHP. It reads the repository a second time, so it costs 0.1 to 2.5 seconds on apps without `vendor/` and several times the scan where `vendor/` is installed and large (Pixelfed 1.0s to about 6s, Invoice Ninja 2.8s to 18 seconds or more). Use `--no-unused` where that matters.
 
 `--budget`, `--all` and `--json` work as for `scan`.
 

@@ -79,6 +79,9 @@ pub struct Member {
     pub name: String,
     #[serde(skip)]
     pub bytes: (usize, usize),
+    /// Nothing in the repository refers to the function this member is part of.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unused: bool,
 }
 
 impl Member {
@@ -441,6 +444,7 @@ impl<'a> Matcher<'a> {
             end: function.lines.1,
             name: function.name.clone(),
             bytes: function.bytes,
+            unused: false,
         }
     }
 
@@ -701,6 +705,7 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
                 end: last.lines.1,
                 name: block.function.clone(),
                 bytes: (first.bytes.0, last.bytes.1),
+                unused: false,
             }
         })
         .collect();

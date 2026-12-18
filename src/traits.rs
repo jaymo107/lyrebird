@@ -172,6 +172,7 @@ pub fn reprice(groups: &mut Vec<Group>, classes: &[Class], files: &[String]) {
                 end: method.lines.1,
                 name: method.name.clone(),
                 bytes: (0, 0),
+                unused: false,
             })
             .collect();
         members.sort_by(|a, b| (&a.path, a.start).cmp(&(&b.path, b.start)));

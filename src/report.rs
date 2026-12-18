@@ -1,6 +1,6 @@
 use crate::component::Files;
 use crate::matching::{Group, Kind, Member, Tier};
-use crate::unused::Found;
+use crate::unused::{Found, Unused};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -57,6 +57,20 @@ pub fn credited(groups: &[Group]) -> Vec<f64> {
 
 fn lines_saved(credits: impl Iterator<Item = f64>) -> usize {
     credits.sum::<f64>().round() as usize
+}
+
+pub fn mark_unused(groups: &mut [Group], items: &[Unused]) {
+    let mut by_path: HashMap<&str, Vec<&Unused>> = HashMap::new();
+    for item in items.iter().filter(|item| !item.outside) {
+        by_path.entry(&item.path).or_default().push(item);
+    }
+    for member in groups.iter_mut().flat_map(|group| &mut group.members) {
+        member.unused = by_path.get(member.path.as_str()).is_some_and(|inside| {
+            inside
+                .iter()
+                .any(|item| item.start <= member.start && member.end <= item.end)
+        });
+    }
 }
 
 pub fn drop_repeated(groups: &mut Vec<Group>) {
@@ -165,6 +179,17 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
         group.similarity,
         group.differs,
     );
+    let unused = group.members.iter().filter(|member| member.unused).count();
+    if unused == group.members.len() {
+        out.push_str("  nothing in this repo refers to any copy: delete, don't merge\n");
+    } else if unused > 0 {
+        writeln!(
+            out,
+            "  nothing in this repo refers to {unused} of {}: delete those, don't merge",
+            group.members.len()
+        )
+        .expect("writing to a String");
+    }
     // A trait can hold several methods of one class, which share a line.
     match group.kind {
         Kind::Components => component_lines(&mut out, &group.members, cap),
@@ -185,7 +210,7 @@ fn component_lines(out: &mut String, members: &[Member], cap: usize) {
                 } else {
                     &m.name
                 };
-                format!("{}-{} {name}", m.start, m.end)
+                format!("{}-{} {name}{}", m.start, m.end, unused_mark(m))
             })
             .collect();
         writeln!(out, "  {}:{}", file[0].path, spans.join(", ")).expect("writing to a String");
@@ -195,11 +220,22 @@ fn component_lines(out: &mut String, members: &[Member], cap: usize) {
     }
 }
 
+fn unused_mark(member: &Member) -> &'static str {
+    match member.unused {
+        true => " (unused)",
+        false => "",
+    }
+}
+
 pub fn member_lines(out: &mut String, members: &[&Member], cap: usize) {
     for member in members.iter().take(cap) {
         let line = format!(
-            "  {}:{}-{} {}",
-            member.path, member.start, member.end, member.name
+            "  {}:{}-{} {}{}",
+            member.path,
+            member.start,
+            member.end,
+            member.name,
+            unused_mark(member)
         );
         writeln!(out, "{}", line.trim_end()).expect("writing to a String");
     }
