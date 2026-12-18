@@ -58,6 +58,7 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
         by_name.entry(&class.name).or_default().push(class);
     }
     let strings: HashSet<String> = declaring.strings.iter().map(|word| key(word)).collect();
+    let by_convention = found_by_convention(&declaring.classes, &mentions);
     let dead: HashSet<usize> = (0..declaring.classes.len())
         .filter(|&at| {
             let class = &declaring.classes[at];
@@ -69,6 +70,7 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
                 && !ancestors(class, &by_name).0.iter().any(|class| {
                     class.parents.iter().any(|parent| language::found_by_parent(parent))
                 })
+                && !family(class).any(|parent| by_convention.contains(parent))
         })
         .collect();
     let mut items: Vec<Unused> = declaring
@@ -129,6 +131,36 @@ fn class_item(declaring: &Declaring, at: usize) -> Option<Unused> {
         end: lines.1,
         outside: language::may_be_called_from_outside(repo_path),
     })
+}
+
+fn family(class: &DeclaredClass) -> impl Iterator<Item = &str> {
+    class
+        .extends
+        .iter()
+        .chain(&class.contracts)
+        .map(String::as_str)
+}
+
+/// Parents whose children are nearly all never named: something finds them without naming them.
+fn found_by_convention<'a>(
+    classes: &'a [DeclaredClass],
+    mentions: &HashMap<String, usize>,
+) -> HashSet<&'a str> {
+    // (never named, all)
+    let mut families: HashMap<&str, (usize, usize)> = HashMap::new();
+    for class in classes.iter().filter(|class| !class.name.is_empty()) {
+        let unnamed = mentions.get(&key(&class.name)) == Some(&1);
+        for parent in family(class) {
+            let counts = families.entry(parent).or_default();
+            counts.0 += usize::from(unnamed);
+            counts.1 += 1;
+        }
+    }
+    families
+        .into_iter()
+        .filter(|&(_, (unnamed, all))| unnamed >= 5 && unnamed * 5 >= all * 4)
+        .map(|(parent, _)| parent)
+        .collect()
 }
 
 fn under_any(path: &str, folders: &HashSet<String>) -> bool {

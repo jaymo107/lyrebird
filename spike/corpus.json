@@ -34,5 +34,18 @@
   {"name": "convoy", "url": "https://github.com/ConvoyPanel/panel", "commit": "eb5a6ff8ee89784558d38fb55b8a6cdc23adf995", "set": "clean3"},
   {"name": "vanguard", "url": "https://github.com/vanguardbackup/vanguard", "commit": "56ba668166f6d861cbd25b9804597b66d8be6131", "set": "clean3"},
   {"name": "yaffa", "url": "https://github.com/kantorge/yaffa", "commit": "42712e79f8b7b8bb8456a3e406bcbb2a3b75a30a", "set": "clean3"},
-  {"name": "attendize", "url": "https://github.com/Attendize/Attendize", "commit": "9289acbab1583898fd85aeee66c7b613d8971deb", "set": "clean3"}
+  {"name": "attendize", "url": "https://github.com/Attendize/Attendize", "commit": "9289acbab1583898fd85aeee66c7b613d8971deb", "set": "clean3"},
+  {"name": "kimai", "url": "https://github.com/kimai/kimai", "commit": "8db457a923c75492d3f165dde7bd46ee8b8dd051", "set": "clean4"},
+  {"name": "Part-DB", "url": "https://github.com/Part-DB/Part-DB-server", "commit": "22b0373c02283f88f3f6615d1887644c9998f82d", "set": "clean4"},
+  {"name": "mautic", "url": "https://github.com/mautic/mautic", "commit": "b6a9361e0846323e2927799f2f755bcf5ecb4535", "set": "clean4"},
+  {"name": "glpi", "url": "https://github.com/glpi-project/glpi", "commit": "cafa82f70d4e69b7f764958216bde3acae432567", "set": "clean4"},
+  {"name": "PrestaShop", "url": "https://github.com/PrestaShop/PrestaShop", "commit": "5c8ce1fbe184fe38cacf36ec7e6d6f7f5fcb6816", "set": "clean4"},
+  {"name": "humhub", "url": "https://github.com/humhub/humhub", "commit": "7129777f1d8d54047e46924b375499761c0158c8", "set": "clean4"},
+  {"name": "shlink", "url": "https://github.com/shlinkio/shlink", "commit": "542ae546058af1c3cad251829efcd6d672f7495a", "set": "clean4"},
+  {"name": "crater", "url": "https://github.com/crater-invoice/crater", "commit": "05d5ce26fdd8d9466009163444e944259bc0cc2a", "set": "clean4"},
+  {"name": "Cachet", "url": "https://github.com/cachethq/cachet", "commit": "9de56b67a50e50314bf0d49ed0d3c260380fcfa9", "set": "clean4"},
+  {"name": "davis", "url": "https://github.com/tchapi/davis", "commit": "b7f62e00e6b062003df241c03980df73f9c900a5", "set": "clean5"},
+  {"name": "mbin", "url": "https://github.com/MbinOrg/mbin", "commit": "246cdd0e0d3407ce84657de0e02f51c635b2c78b", "set": "clean5"},
+  {"name": "yii2-starter-kit", "url": "https://github.com/yii2-starter-kit/yii2-starter-kit", "commit": "9ad8d088c990a797766efcc8f770f4d39a3c5c66", "set": "clean5"},
+  {"name": "leantime", "url": "https://github.com/Leantime/leantime", "commit": "5b142868466eb4991ab3053a90521b6c3cd9f16c", "set": "clean5"}
 ]

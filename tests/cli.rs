@@ -3041,3 +3041,49 @@ fn unused_needs_a_git_repository() {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("git"));
 }
+
+#[test]
+fn unused_leaves_alone_families_nothing_names() {
+    // parent, children nothing names, children something names
+    let families = [
+        ("Handler", 5, 1),
+        ("Report", 4, 0),
+        ("Rule", 5, 2),
+        ("Probe", 5, 0),
+    ];
+    let mut files = Vec::new();
+    let mut named = String::new();
+    for (parent, unnamed, others) in families {
+        let link = if parent == "Probe" {
+            "implements"
+        } else {
+            "extends"
+        };
+        for at in 0..unnamed + others {
+            let name = format!("{parent}{at}");
+            files.push((
+                format!("app/{name}.php"),
+                class(&format!("class {name} {link} {parent}"), &[]),
+            ));
+            if at >= unnamed {
+                named += &format!("{name}\n");
+            }
+        }
+    }
+    files.push(("classes.txt".to_string(), named));
+    let files: Vec<(&str, String)> = files
+        .iter()
+        .map(|(path, source)| (path.as_str(), source.clone()))
+        .collect();
+    let dir = unused_repo("unused-families", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    let mut listed = listed_unused(&output);
+    listed.sort();
+    let expected: Vec<String> = ["Report0", "Report1", "Report2", "Report3"]
+        .iter()
+        .chain(&["Rule0", "Rule1", "Rule2", "Rule3", "Rule4"])
+        .map(|name| format!("class {name}"))
+        .collect();
+    assert_eq!(listed, expected);
+}
