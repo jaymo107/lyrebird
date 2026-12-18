@@ -4,7 +4,7 @@
   corpus.py run <binary> [set...]           one line per project for scan and unused
   corpus.py compare <old> <new> [set...]    what the new build lost, added or prices differently
 
-A set is tune, check, clean1 or clean2; none means all of them. Public projects are in corpus.json.
+A set is tune, check or clean1 to clean5; none means all of them. Public projects are in corpus.json.
 Your own go in a file of the same shape, with "path" (an existing copy) instead of "url" and
 "commit", named by LYREBIRD_PRIVATE_CORPUS. Keep it out of Git.
 Clones go to LYREBIRD_CORPUS_DIR (default ~/.cache/lyrebird-corpus)."""

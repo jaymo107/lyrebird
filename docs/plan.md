@@ -69,15 +69,29 @@ Every class and trait touched also loads, which is where a name clash would be f
 
 `lyrebird unused` lists PHP methods and functions whose name is written nowhere else. The bar: at least 90% of the list not referred to, on projects the rules were not tuned on. "Safe to delete" is not the claim: a prototype of the same idea was right about that only 47% of the time, because of plugin and module APIs.
 
-**Latest clean test, on Laravel apps, the main use: 69 of 74 right (93%).** The tool was frozen first, and the projects and scoring rules were written down before any item was read: Lychee, vito, speedtest-tracker, InvoiceShelf, pelican panel, Paymenter, krayin, bagisto, and laravel.io (which listed nothing), up to 15 random items each. freek.dev was picked too, but is now written in Rust, so it tested nothing.
+**Latest clean test, with framework hooks: 61 of 65 right (94%).** Eleven Laravel apps nobody had read (`clean5` in `spike/corpus.json`), the build frozen and the rules for judging written down first, up to 15 random items each, a call from a plugin in another repository counting as wrong. 147 items listed against 138 for the build before framework hooks, which scored 55 of 58 on the sampled items it also lists. The 4 wrong: an accessor spelled `getAvatarattribute` (PHP ignores the capital, the rule does not), two Backpack route methods built by name, and a menu method kept for NexoPOS modules. The first three have been fixed since, which removes only those three items on any project read so far. The figure is for the build before that, and the fixed build has had no held-back test of its own.
+
+It took three rounds. Each failed set was then used to fix the rules, so only the next one counts, and three tries make a lucky pass likelier than one.
+
+| Round | Right | What the wrong ones led to |
+|---|---|---|
+| `clean3`, 10 apps | 75 of 85 (88%) | trait hooks named after the trait, observer methods, names a framework builds (`handle*` in a Cashier webhook) |
+| `clean4`, 10 apps | 53 of 64 (83%) | `laravel/ui`'s second source folder, property hooks in a trait, a parent hidden by the app's own class of that name. 6 of the 11 were calls from plugins in other repositories (Azuriom, biigle), which nothing in the repository shows |
+| `clean5`, 11 apps | 61 of 65 (94%) | |
+
+`clean4` also held a package, LaraBug, left out of its figure: all 4 of its items are public API.
+
+**Before framework hooks, on Laravel apps, the main use: 69 of 74 right (93%).** The tool was frozen first, and the projects and scoring rules were written down before any item was read: Lychee, vito, speedtest-tracker, InvoiceShelf, pelican panel, Paymenter, krayin, bagisto, and laravel.io (which listed nothing), up to 15 random items each. freek.dev was picked too, but is now written in Rust, so it tested nothing.
 
 | Project | Lychee | vito | speedtest | InvoiceShelf | pelican | Paymenter | krayin | bagisto |
 |---|---|---|---|---|---|---|---|---|
 | Right | 7/7 | 10/12 | 0/1 | 7/7 | 10/12 | 5/5 | 15/15 | 15/15 |
 
-All 5 wrong are framework hooks the skips below do not reach: in a trait (Filament's `getFilters`, `getHeaderWidgets` and `getRelations`, a queue job's `retryUntil`), or on a model that extends Eloquent through the app's own base class (`getRouteKey`).
+All 5 wrong were framework hooks the skips then did not reach: in a trait (Filament's `getFilters`, `getHeaderWidgets` and `getRelations`, a queue job's `retryUntil`), or on a model that extends Eloquent through the app's own base class (`getRouteKey`).
 
 Right and wrong were judged by reading each declaration, checking the installed dependencies for hooks, and searching further when a name seemed likely to be built. That is less thorough than trying to disprove each one. Dependencies were installed after the tool had run, only to judge with.
+
+**What the frameworks call** is in `src/language/php/frameworks.tsv`, written by `spike/framework_hooks.php` from installed copies of Laravel 10, 12 and 13, its first-party packages, Livewire 3 and 4 and Filament 3, 4 and 5 (about 5,500 types, 1.1 MB in the binary). It holds each type's methods, and about 1,000 names called on an object without its type declaring them (`retryUntil`, `toMail`, `beforeSave`). A class whose parents are all in it, or in the repository, is skipped only for those names; one with any other parent is skipped as before. The gain is small, about 7% more items on the last test, because a model or component with one third-party trait stays skipped.
 
 **How it got there.** The rules came from the prototype, tuned on BookStack, Koel and Snipe-IT.
 
@@ -86,7 +100,7 @@ Right and wrong were judged by reading each declaration, checking the installed 
 | Ported rules, five projects the prototype had seen (after the snake_case and `boot()` fixes) | 59 of 74 (80%) |
 | Ported rules, four projects it had not | 29 of 45 (64%) |
 | First clean test, eight new projects, Laravel, Symfony and others | 69 of 91 (76%) |
-| Latest clean test, Laravel apps | 69 of 74 (93%) |
+| Clean test on Laravel apps, before framework hooks | 69 of 74 (93%) |
 
 What the mistakes led to:
 - **Hooks in a dependency's class**, 14 of 22 wrong in the first clean test: every method but private ones is skipped in a class that directly extends something outside the app. Dependencies are never read, so there is no telling which of them are called. On that sample it took the figure from 76% to 98% together with the next two, and the eight projects went from 297 items to 225.
@@ -96,7 +110,7 @@ What the mistakes led to:
 - **Edited copies of dependencies** in an `overrides/` folder: skipped. It had held 169 of FreeScout's 186 items.
 - **Small ones**: a bare `boot()` on a service provider, and a rule name after the first `|` in `'required|uniqueSlug'`.
 
-What it misses: of methods and functions a prototype's readers had confirmed unused, it lists 70 of 93. The rest are excused by a rule, or their name is also a column, a translation key or a word in a document. Skipping dependency subclasses also hides real unused methods on models that extend Eloquent directly, on Livewire components and on Symfony repositories.
+What it misses, measured before framework hooks: of methods and functions a prototype's readers had confirmed unused, it lists 70 of 93. The rest are excused by a rule, or their name is also a column, a translation key or a word in a document. Skipping what builds on an unknown dependency also hides real unused methods, on models with a third-party trait and on Symfony repositories.
 
 Symfony apps have not been tested since the rules changed, and libraries committed into the app (kanboard's `libs/`) are read as app code.
 
@@ -106,7 +120,7 @@ Files over 1 MB keep their comments, so their words all count. Parsing Invoice N
 
 **Their first clean test failed: 27 of 83 right (33%)** on the nine Laravel apps above, every class item read. 38 wrong were Concord's model proxies, whose names it builds from the model's. 18 were vito's commands: the app has its own `Command` model, and parents are matched by short name. Both are fixed, and those apps now list 25, all right, which is no longer a clean figure. Tune and check: 40 of 41 sampled, after fixing two misses (`sprintf` namespaces and commands extending commands).
 
-**Second clean test: 33 of 35 right (94%).** The build was frozen and the apps and rules written down first: eight Laravel apps never used here (`clean3` in `spike/corpus.json`), every class item read, dependencies installed afterwards to judge with.
+**Second clean test: 33 of 35 right (94%).** The build was frozen and the apps and rules written down first: eight Laravel apps never used here (`classes3` in `spike/corpus.json`), every class item read, dependencies installed afterwards to judge with.
 
 | Project | UNIT3D | convoy | vanguard | yaffa | attendize | pinkary, LinkAce, OpnForm |
 |---|---|---|---|---|---|---|
@@ -263,7 +277,7 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 
 Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods and functions are done.
 1. PHP classes, traits, interfaces and enums are done.
-2. Framework knowledge, Laravel first. For each Laravel, Livewire and Filament base class and trait, the methods the framework calls, generated once from their source by a script in `spike/` and committed to `language.rs`, so the tool still reads no dependencies. It would replace the blanket skip for known classes, listing custom methods on models and components again, and catch the hooks in traits. Symfony after.
+2. Framework knowledge: Laravel is done. Symfony next.
 3. Say "delete, don't merge" in `scan` when a copy is unused.
 4. Vue components.
 5. TypeScript and JavaScript exports, after comparing with knip.

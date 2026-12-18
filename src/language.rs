@@ -26,9 +26,13 @@ pub struct Declared {
 #[derive(Default)]
 pub struct DeclaredClass {
     pub name: String,
+    /// The name with its namespace.
+    pub full_name: String,
     /// What it extends, which is also among its `parents`.
     pub extends: Vec<String>,
     pub parents: Vec<String>,
+    /// `parents` again, each with its namespace as the file's `use` lines give it.
+    pub qualified: Vec<String>,
     pub contracts: Vec<String>,
     pub properties: Vec<String>,
     pub is_trait: bool,
@@ -53,6 +57,7 @@ pub fn is_library(repository: &Path) -> bool {
         .is_ok_and(|manifest| php::unused::is_library(&manifest))
 }
 
+pub use php::frameworks;
 pub use php::unused::{found_by_parent, may_be_called_from_outside};
 
 pub type Declare = fn(&str, Node, &[u8]) -> Declarations;

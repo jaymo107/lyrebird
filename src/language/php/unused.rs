@@ -1,6 +1,7 @@
 //! What `unused` needs to know about PHP: what is declared, and what may be called without being named.
 
 use super::super::{Declarations, Declared, DeclaredClass};
+use std::collections::HashMap;
 use tree_sitter::Node;
 
 const CLASSES: [&str; 5] = [
@@ -64,6 +65,41 @@ const OUTSIDE_HOOKS: [&str; 7] = [
     "routeNotificationFor",
 ];
 
+/// Livewire, Filament and Laravel's tests call these with the trait's own name on the end.
+const TRAIT_HOOKS: [&str; 13] = [
+    "hydrate",
+    "dehydrate",
+    "booted",
+    "updating",
+    "updated",
+    "rendering",
+    "rendered",
+    "exception",
+    "call",
+    "queryString",
+    "setUp",
+    "tearDown",
+    "cache",
+];
+/// Eloquent calls these on an observer.
+const MODEL_EVENTS: [&str; 15] = [
+    "retrieved",
+    "creating",
+    "created",
+    "updating",
+    "updated",
+    "saving",
+    "saved",
+    "deleting",
+    "deleted",
+    "trashed",
+    "forceDeleting",
+    "forceDeleted",
+    "restoring",
+    "restored",
+    "replicating",
+];
+
 /// `get`, `set` and `is` would hide every accessor, so shorter prefixes than this are ignored.
 const SHORTEST_PREFIX: usize = 4;
 
@@ -75,6 +111,9 @@ struct Walk<'a> {
     lists_folders: bool,
     /// Folders the file names, which count only if it lists folders.
     named: Vec<String>,
+    /// What the file's `use` lines make each short name stand for.
+    imports: HashMap<String, String>,
+    namespace: String,
 }
 
 pub fn declarations(path: &str, root: Node, source: &[u8]) -> Declarations {
@@ -148,21 +187,38 @@ fn after<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
         .filter(|rest| rest.starts_with(char::is_uppercase))
 }
 
-fn called_by_the_framework(name: &str, in_trait: bool) -> bool {
+/// `hydrateSendsMail` and `getSendsMailForms` in `trait SendsMail`.
+fn named_for_its_trait(name: &str, class: &str) -> bool {
+    TRAIT_HOOKS
+        .iter()
+        .any(|hook| name.strip_prefix(hook) == Some(class))
+        || name
+            .strip_prefix("get")
+            .and_then(|rest| rest.strip_suffix("Forms"))
+            == Some(class)
+}
+
+fn called_by_the_framework(name: &str, class: &DeclaredClass) -> bool {
     let wraps = |prefix, suffix| after(name, prefix).is_some_and(|rest| rest.ends_with(suffix));
+    // PHP ignores capitals in method names, so Eloquent finds `getAvatarattribute` too.
+    let attribute = |prefix| {
+        after(name, prefix).is_some_and(|rest| rest.to_ascii_lowercase().ends_with("attribute"))
+    };
     name == "handle"
         || after(name, "scope").is_some()
         || after(name, "on").is_some()
-        || wraps("get", "Attribute")
-        || wraps("set", "Attribute")
+        || attribute("get")
+        || attribute("set")
         || wraps("create", "Driver")
         || wraps("prepare", "Rule")
         // Livewire reads `getTotalProperty` as `$this->total`.
         || wraps("get", "Property")
-        || in_trait
-            && ["boot", "initialize", "mount"]
+        || class.is_trait
+            && (["boot", "initialize", "mount"]
                 .iter()
                 .any(|prefix| after(name, prefix).is_some())
+                || named_for_its_trait(name, &class.name))
+        || class.name.ends_with("Observer") && MODEL_EVENTS.contains(&name)
 }
 
 fn text<'a>(node: Node, source: &'a [u8]) -> std::borrow::Cow<'a, str> {
@@ -174,20 +230,67 @@ fn children(node: Node) -> Vec<Node> {
     node.named_children(&mut cursor).collect()
 }
 
-fn short_names(node: Node, source: &[u8]) -> impl Iterator<Item = String> {
-    children(node)
-        .into_iter()
-        .filter(|child| matches!(child.kind(), "name" | "qualified_name" | "relative_name"))
-        .map(move |child| {
-            let name = text(child, source);
-            name.rsplit('\\').next().unwrap_or_default().to_string()
-        })
+fn named(node: Node) -> Vec<Node> {
+    let mut names = children(node);
+    names.retain(|child| matches!(child.kind(), "name" | "qualified_name" | "relative_name"));
+    names
 }
 
-fn class(node: Node, source: &[u8]) -> DeclaredClass {
+fn short_names(node: Node, source: &[u8]) -> impl Iterator<Item = String> {
+    named(node).into_iter().map(move |child| {
+        let name = text(child, source);
+        name.rsplit('\\').next().unwrap_or_default().to_string()
+    })
+}
+
+/// Adds what each short name of `use A\B as C, D\{E, F};` stands for.
+fn import(statement: &str, imports: &mut HashMap<String, String>) {
+    let list = statement.trim_start_matches("use").trim_end_matches(';');
+    let (prefix, list) = list.split_once('{').unwrap_or(("", list));
+    for clause in list.trim_end_matches('}').split(',') {
+        let mut words = clause.split_whitespace();
+        let Some(name) = words.next() else { continue };
+        let short = name.rsplit('\\').next().unwrap_or(name);
+        let alias = words.nth(1).unwrap_or(short);
+        let full = format!("{}{name}", prefix.trim());
+        imports.insert(alias.to_string(), full.trim_start_matches('\\').to_string());
+    }
+}
+
+/// The parents a clause names, each with its namespace. A bare name with no `use` line is left as
+/// written, which is how PHP's own types and aliases such as `Eloquent` are looked up.
+fn full_names<'a>(
+    clause: Node<'a>,
+    source: &'a [u8],
+    walk: &'a Walk,
+) -> impl Iterator<Item = String> + 'a {
+    named(clause).into_iter().map(move |child| {
+        let written = text(child, source);
+        if let Some(full) = written.strip_prefix('\\') {
+            return full.to_string();
+        }
+        let (first, rest) = written.split_at(written.find('\\').unwrap_or(written.len()));
+        match walk.imports.get(first) {
+            Some(full) => format!("{full}{rest}"),
+            None if rest.is_empty() => written.into_owned(),
+            None => in_namespace(&walk.namespace, &written),
+        }
+    })
+}
+
+fn in_namespace(namespace: &str, name: &str) -> String {
+    format!("{namespace}\\{name}")
+        .trim_start_matches('\\')
+        .to_string()
+}
+
+fn class(node: Node, source: &[u8], walk: &Walk) -> DeclaredClass {
     let name = node.child_by_field_name("name");
     let mut class = DeclaredClass {
         name: name.map_or_else(String::new, |name| text(name, source).into_owned()),
+        full_name: name.map_or_else(String::new, |name| {
+            in_namespace(&walk.namespace, &text(name, source))
+        }),
         is_trait: node.kind() == "trait_declaration",
         ..DeclaredClass::default()
     };
@@ -196,13 +299,16 @@ fn class(node: Node, source: &[u8]) -> DeclaredClass {
     for clause in children(node).into_iter().chain(traits) {
         match clause.kind() {
             "base_clause" => {
+                class.qualified.extend(full_names(clause, source, walk));
                 class.extends.extend(short_names(clause, source));
                 class.parents.extend(short_names(clause, source));
             }
             "use_declaration" => {
+                class.qualified.extend(full_names(clause, source, walk));
                 class.parents.extend(short_names(clause, source));
             }
             "class_interface_clause" => {
+                class.qualified.extend(full_names(clause, source, walk));
                 class.parents.extend(short_names(clause, source));
                 class.contracts.extend(short_names(clause, source));
             }
@@ -348,8 +454,14 @@ fn visit(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
     match node.kind() {
         kind if CLASSES.contains(&kind) => {
             inside = Some(walk.found.classes.len());
-            walk.found.classes.push(class(node, source));
+            let declared = class(node, source, walk);
+            walk.found.classes.push(declared);
         }
+        "namespace_definition" => {
+            walk.namespace =
+                field("name").map_or_else(String::new, |name| text(name, source).into());
+        }
+        "namespace_use_declaration" => import(&text(node, source), &mut walk.imports),
         "method_declaration" => declare(node, inside, source, walk),
         "function_definition" => declare(node, None, source, walk),
         "property_element" | "property_promotion_parameter" => {
@@ -459,14 +571,13 @@ fn declare(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
         return;
     };
     let name = text(name, source).into_owned();
-    let in_trait = inside.is_some_and(|class| walk.found.classes[class].is_trait);
     let returns_accessor = node
         .child_by_field_name("return_type")
         .is_some_and(|kind| text(kind, source).contains("Attribute"));
     let excused = name.starts_with("__")
         || node.child_by_field_name("attributes").is_some()
         || returns_accessor
-        || inside.is_some() && called_by_the_framework(&name, in_trait);
+        || inside.is_some_and(|class| called_by_the_framework(&name, &walk.found.classes[class]));
     if excused {
         return;
     }

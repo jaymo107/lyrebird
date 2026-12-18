@@ -59,6 +59,7 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
     }
     let strings: HashSet<String> = declaring.strings.iter().map(|word| key(word)).collect();
     let by_convention = found_by_convention(&declaring.classes, &mentions);
+    let below = outside_parents(&declaring.classes, &by_name);
     let dead: HashSet<usize> = (0..declaring.classes.len())
         .filter(|&at| {
             let class = &declaring.classes[at];
@@ -87,6 +88,7 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
                     &declaring.classes[class],
                     &by_name,
                     &strings,
+                    &below,
                 )
             })
         })
@@ -322,58 +324,98 @@ fn may_be_called(
     class: &DeclaredClass,
     by_name: &HashMap<&str, Vec<&DeclaredClass>>,
     strings: &HashSet<String>,
+    below: &HashMap<&str, HashSet<&str>>,
 ) -> bool {
-    // A dependency calls the methods of its own subclasses without this repository naming them.
-    let subclass = class
-        .extends
-        .iter()
-        .any(|parent| is_outside(parent, class, by_name));
-    if subclass && !method.private {
+    let hooks = below.get(class.name.as_str());
+    let called = language::frameworks::calls(hooks.into_iter().flatten().copied(), &method.name);
+    if called && !method.private {
         return true;
     }
     let (family, outside) = ancestors(class, by_name);
+    // The table says what the frameworks call. Anybody else may call anything.
+    let unknown = outside
+        .iter()
+        .any(|name| !language::frameworks::knows(name));
+    // A dependency calls the methods of its own subclasses without this repository naming them.
+    let parents = || class.parents.iter().zip(&class.qualified);
+    let subclass = parents().any(|(parent, full)| {
+        class.extends.contains(parent) && is_outside(parent, full, class, by_name)
+    });
     let accessor = method.accesses.as_ref().is_some_and(|property| {
         family
             .iter()
             .any(|class| class.properties.contains(property))
     });
-    let contract = class.contracts.iter().any(|name| {
-        is_outside(name, class, by_name)
-            || by_name
-                .get(name.as_str())
-                .is_some_and(|found| found.iter().any(|found| ancestors(found, by_name).1))
-    });
-    accessor
-        || contract
+    let contract = parents()
+        .filter(|(name, _)| class.contracts.contains(name))
+        .any(|(name, full)| {
+            is_outside(name, full, class, by_name)
+                || by_name.get(name.as_str()).is_some_and(|found| {
+                    found
+                        .iter()
+                        .any(|found| !ancestors(found, by_name).1.is_empty())
+                })
+        });
+    let outside = !outside.is_empty();
+    // A trait's hooks are called as much as those of the class that uses it: `updatedTitle`.
+    let reached = outside || hooks.is_some_and(|hooks| !hooks.is_empty());
+    unknown && (subclass && !method.private || contract || outside && method.protected)
+        || accessor
+        || reached && method.outside_hook
         || outside
-            && (method.protected || method.outside_hook || built_from_string(&method.name, strings))
+            && (built_from_string(&method.name, strings)
+                || built_around_a_string(&method.name, strings))
 }
 
-/// Whether the repository has no `name` for `class` to extend, implement or use.
+/// For each class and trait, the parents from outside the repository of everything that is one: a
+/// trait's or a base class's hooks depend on what the classes built on it come from.
+fn outside_parents<'a>(
+    classes: &'a [DeclaredClass],
+    by_name: &HashMap<&str, Vec<&'a DeclaredClass>>,
+) -> HashMap<&'a str, HashSet<&'a str>> {
+    let mut below: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for class in classes {
+        let (family, outside) = ancestors(class, by_name);
+        for member in family {
+            below.entry(&member.name).or_default().extend(&outside);
+        }
+    }
+    below
+}
+
+/// Whether the repository declares nothing that `class` could mean by `name`, or `full` with its
+/// namespace.
 fn is_outside(
     name: &str,
+    full: &str,
     class: &DeclaredClass,
     by_name: &HashMap<&str, Vec<&DeclaredClass>>,
 ) -> bool {
+    let found = by_name.get(name);
+    // A namespace, or a framework's name, says which type is meant: the app may have a `Command`
+    // of its own beside Laravel's.
+    if full.contains('\\') || language::frameworks::knows(full) {
+        return !found.is_some_and(|found| found.iter().any(|found| found.full_name == full));
+    }
     // A class extending the only one of its own name is extending somebody else's.
-    by_name
-        .get(name)
-        .is_none_or(|found| name == class.name && found.len() == 1)
+    found.is_none_or(|found| name == class.name && found.len() == 1)
 }
 
-/// The class and what it extends, implements and uses, and whether any of that is not declared here.
+/// The class and what it extends, implements and uses, and the full names of those not declared here.
 fn ancestors<'a>(
     class: &'a DeclaredClass,
     by_name: &HashMap<&str, Vec<&'a DeclaredClass>>,
-) -> (Vec<&'a DeclaredClass>, bool) {
+) -> (Vec<&'a DeclaredClass>, Vec<&'a str>) {
     let mut seen = HashSet::new();
     let mut family = vec![class];
-    let mut outside = false;
+    let mut outside = Vec::new();
     let mut next = 0;
     while let Some(&class) = family.get(next) {
         next += 1;
-        for parent in &class.parents {
-            outside |= is_outside(parent, class, by_name);
+        for (parent, full) in class.parents.iter().zip(&class.qualified) {
+            if is_outside(parent, full, class, by_name) {
+                outside.push(full.as_str());
+            }
             if seen.insert(parent) {
                 family.extend(by_name.get(parent.as_str()).into_iter().flatten());
             }
@@ -387,6 +429,14 @@ fn built_with_a_prefix(name: &str, prefixes: &HashSet<String>) -> bool {
         name.strip_prefix(prefix.as_str())
             .is_some_and(|rest| prefix.ends_with('_') || rest.starts_with(char::is_uppercase))
     })
+}
+
+/// Backpack makes `getSMSForm` out of an operation called `'SMS'`, however short.
+fn built_around_a_string(name: &str, strings: &HashSet<String>) -> bool {
+    name.strip_prefix("get")
+        .or_else(|| name.strip_prefix("post"))
+        .and_then(|rest| rest.strip_suffix("Form"))
+        .is_some_and(|word| strings.contains(&key(word)))
 }
 
 /// `'export'` next to `exportCsv`: something may put the rest of the name on at run time.
