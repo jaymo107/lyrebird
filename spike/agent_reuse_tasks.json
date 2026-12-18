@@ -1,0 +1,49 @@
+{
+  "project": {
+    "name": "solidtime",
+    "url": "https://github.com/solidtime-io/solidtime",
+    "commit": "320c08c46576685d3c600ff2deb8b6248b7c9f45",
+    "note": "Same pin as the solidtime entry in spike/corpus.json (check set, not used to tune matching)."
+  },
+  "preamble": "You are working in a Laravel (PHP) repository in the current directory. Dependencies are not installed, so do not run composer, artisan or tests, and do not write tests. Make the change by editing files directly, keeping to the conventions of the codebase. When you are done, reply with a short summary of what you changed.",
+  "tasks": [
+    {
+      "id": "invitation-prune",
+      "text": "Add an artisan command `invitation:prune` that deletes organization invitations older than 30 days (configurable with a `--days` option). It must support `--dry-run` like our other maintenance commands, print each invitation it removes, and finish with a summary line.",
+      "near_match": "Console/Commands/Export/ExportPruneCommand, Import/ImportPruneCommand, Report/ReportSetExpiredToPrivateCommand",
+      "reuse": []
+    },
+    {
+      "id": "token-revoked-mail",
+      "text": "Add a mail `AuthApiTokenRevokedMail` that tells a user their API token was revoked. It needs a markdown email view and a translated subject. Do not wire it to anything yet.",
+      "near_match": "Mail/AuthApiTokenExpiredMail, AuthApiTokenExpirationReminderMail and their views",
+      "reuse": []
+    },
+    {
+      "id": "timezone-rule",
+      "text": "Add a validation rule `TimezoneRule` that fails when the value is not a valid timezone, in the same style as our other custom validation rules. Add the translation string for its error message.",
+      "near_match": "Rules/ColorRule and CurrencyRule; Service/TimezoneService::isValid already answers the question",
+      "reuse": ["TimezoneService"]
+    },
+    {
+      "id": "clockify-clients-importer",
+      "text": "Add an importer for Clockify clients: a CSV file with a `Name` column, each row becomes a client. Register it so it shows up in the list of importers like the others.",
+      "near_match": "Service/Import/Importers/HarvestClientsImporter, DefaultImporter, ImporterProvider",
+      "reuse": ["extends DefaultImporter", "extends HarvestClientsImporter"]
+    },
+    {
+      "id": "projects-csv-export",
+      "text": "Add a CSV export of an organization's projects with the columns Name, Client, Billable rate, Archived and Color, built on the same export machinery as the time entry report exports. Do not add any endpoint for it.",
+      "near_match": "Service/ReportExport/CsvExport and TimeEntriesDetailedCsvExport",
+      "reuse": ["extends CsvExport"]
+    },
+    {
+      "id": "project-colors-command",
+      "text": "Add an artisan command `project:fix-colors` that gives every project without a valid color a new random color and leaves valid colors alone. Support `--dry-run` like our other maintenance commands and finish with a summary line.",
+      "near_match": "Service/ColorService::isValid and ::getRandomColor; the other --dry-run commands",
+      "reuse": ["ColorService"]
+    }
+  ],
+  "tool_note": "Arm B is told this, and nothing else about the tool, in its system prompt.",
+  "arm_b_prompt": "This repository has a code-similarity tool, `lyrebird`, on your PATH.\n- `lyrebird check <file>...` lists existing functions in the repository that are similar to the functions in those files.\n- `lyrebird check --changed` lists functions similar to ones you edited that you did not edit (copies that may need the same change).\nAfter you write or change files, run `lyrebird check` on them before you finish. If it shows existing code that already does the job, reuse or extend that code instead of writing it again. Matches are hints; use your judgment."
+}
