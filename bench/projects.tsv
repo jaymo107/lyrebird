@@ -1,0 +1,9 @@
+# name	repo	commit	folders	planted copies (kind:folder, kind php or vue, or -)
+BookStack	https://github.com/BookStackApp/BookStack.git	bb541b772bb873079c7fcd67ad96daa71812a1d0	app	php:app
+koel	https://github.com/koel/koel.git	071385a7ea1055f786e8cde55a5f105dcd672d6e	app,resources	php:app,vue:resources
+snipe-it	https://github.com/grokability/snipe-it.git	4e0fa4acbc0216c35f7ae9982c3e05ed0dfbe1df	app	php:app
+firefly-iii	https://github.com/firefly-iii/firefly-iii.git	c6ce496b446f6378cb8a2d8cb699954c8f8c99f5	app	php:app
+monica	https://github.com/monicahq/monica.git	87cd09504f74a3fb224c3a6c87c29e58dc2079d8	app	-
+pixelfed	https://github.com/pixelfed/pixelfed.git	665d9f9cc4fc63c842f7c89aa938befe212581ee	app,resources	vue:resources
+framework	https://github.com/laravel/framework.git	3fa59abbd943a7a4746773738417ffdf5bcd3ecd	src	-
+server	https://github.com/nextcloud/server.git	4e636245a2f7935fc4b865f8d529f8623156a681	apps	-
