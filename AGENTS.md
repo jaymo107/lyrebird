@@ -43,6 +43,8 @@ Functions with the same shape are collapsed into one class before any comparing.
 
 Passing tests is not enough. Measure before and after on real code:
 
+0. Quick check: `bench/run.py <old binary> <new binary>` (build the old one from `main` first). It fetches pinned public projects into `~/.cache/lyrebird-bench` (`BENCH_CACHE` moves it; about 2 GB, mostly Nextcloud, a few minutes the first time; safe to start several runs at once; local only, no CI job), then prints groups lost or added, planted-copy recall per edit and whether 70 frozen real merges are still found, in about 2 to 3 minutes. Exit 1 on any recall drop or missing merge. It needs `php` and `composer` (it installs `nikic/php-parser` into the cache). `bench/projects.tsv` pins the commits; `bench/run.py --freeze <binary>` keeps only the merges that binary finds. It does not replace steps 1 to 5 for a change that is meant to find more.
+
 1. `spike/plant.php` copies real functions from a codebase and edits them in known ways. It needs the path to an autoloader that includes `nikic/php-parser`.
 2. `spike/recall.sh <planted dir> target/release/lyrebird scan --all` shows how many copies are still found.
 3. `spike/plant_vue.py` is the same for Vue templates. Score it with the same `recall.sh`.
