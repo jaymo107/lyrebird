@@ -5,7 +5,8 @@
   sample.py score <binary> [set...]     how many listed items are known right, wrong or unread
 
 Right: nothing in the application calls it, including a dependency calling it back.
-Wrong: something does, or you cannot tell. N=15 and SEED=2026 change the sample."""
+Wrong: something does, or you cannot tell. N=15 and SEED=2026 change the sample, and CLASSES=1
+samples only classes, traits, interfaces and enums."""
 
 import json
 import os
@@ -50,7 +51,8 @@ def packet(folder, item):
     """What it takes to judge one item: its class, its signature and what might call it unnamed."""
     with open(os.path.join(folder, item["path"]), errors="replace") as file:
         source = file.read().split("\n")
-    name = item["name"].split("::")[-1]
+    # A method is `Class::method` and a class is `trait Name`, so their verdicts never collide.
+    name = re.split("::| ", item["name"])[-1]
     header = [l.strip() for l in source if re.match(r"\s*((abstract|final|readonly) )*(class|trait|enum) ", l)][:1]
     uses = [l.strip().rstrip(";") for l in source if re.match(r"    use [A-Z\\]\w*", l)][:4]
     body = [l.strip() for l in source[item["start"] : item["end"]] if l.strip() not in ("{", "}", "")][:2]
@@ -87,6 +89,22 @@ def packet(folder, item):
         )
         if built:
             lines.append(f"    built? {len(built)}: " + " ; ".join(b[:90] for b in built[:2]))
+    if " " in item["name"]:
+        own = os.path.basename(os.path.dirname(item["path"]))
+        by_folder = search(
+            folder,
+            "--include=*.php",
+            "--include=*.json",
+            "--include=*.xml",
+            "--include=*.y*ml",
+            "--exclude-dir=vendor",
+            "--exclude-dir=node_modules",
+            rf"""[\\/'"]{own}(\\\\|/|['"])""",
+            ".",
+        )
+        by_folder = [h for h in by_folder if not re.search(r":\d+:\s*(use|namespace) ", h)]
+        if by_folder:
+            lines.append(f"    folder? {len(by_folder)}: " + " ; ".join(h[:110] for h in by_folder[:3]))
     return "\n".join(lines)
 
 
@@ -95,6 +113,8 @@ def show(binary, sets):
     pending = []
     for project in projects(sets):
         items = listed(binary, project)
+        if os.environ.get("CLASSES"):
+            items = [item for item in items if " " in item["name"]]
         random.seed(seed)
         known = verdicts(project["verdicts"])
         for item in random.sample(items, min(count, len(items))):

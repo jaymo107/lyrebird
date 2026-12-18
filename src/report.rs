@@ -255,8 +255,13 @@ pub fn text(
 pub fn unused_text(root: &str, found: &Found, budget: Option<usize>) -> String {
     let size = |start: usize, end: usize| end - start + 1;
     let lines: usize = found.items.iter().map(|i| size(i.start, i.end)).sum();
+    // Only a class item has a space in its name: `trait Scans`.
+    let kinds = match found.items.iter().any(|item| item.name.contains(' ')) {
+        true => "classes and functions",
+        false => "functions",
+    };
     let mut out = format!(
-        "# lyrebird {VERSION} unused {root}: {} functions, ~{lines} lines that nothing in this repo refers to. Callers outside it are not checked.\n",
+        "# lyrebird {VERSION} unused {root}: {} {kinds}, ~{lines} lines that nothing in this repo refers to. Callers outside it are not checked.\n",
         found.items.len()
     );
     if found.library {

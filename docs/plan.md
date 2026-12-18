@@ -102,6 +102,20 @@ Symfony apps have not been tested since the rules changed, and libraries committ
 
 Files over 1 MB keep their comments, so their words all count. Parsing Invoice Ninja's committed build output for comments took it from 4s to 26s.
 
+**Classes, traits, interfaces and enums** are listed the same way, and a dead one hides its methods. Left alone as well: commands and other classes found by their parent, policies, tests, attributes, and anything under a folder or namespace that a file searches (`glob`, Finder, `discoverResources`, `'App\\Adapters\\'.$kind`).
+
+**Their first clean test failed: 27 of 83 right (33%)** on the nine Laravel apps above, every class item read. 38 wrong were Concord's model proxies, whose names it builds from the model's. 18 were vito's commands: the app has its own `Command` model, and parents are matched by short name. Both are fixed, and those apps now list 25, all right, which is no longer a clean figure. Tune and check: 40 of 41 sampled, after fixing two misses (`sprintf` namespaces and commands extending commands).
+
+**Second clean test: 33 of 35 right (94%).** The build was frozen and the apps and rules written down first: eight Laravel apps never used here (`clean3` in `spike/corpus.json`), every class item read, dependencies installed afterwards to judge with.
+
+| Project | UNIT3D | convoy | vanguard | yaffa | attendize | pinkary, LinkAce, OpnForm |
+|---|---|---|---|---|---|---|
+| Right | 4/4 | 16/16 | 7/7 | 1/3 | 5/5 | none listed |
+
+Both wrong are yaffa's password controllers, which `Auth::routes()` from laravel/ui calls by name; skipped since. The sample is small and nearly half is one app, so read it as "about 90%", not a firm 94%. Symfony classes are untested.
+
+The method skip for dependency subclasses still has the short-name problem.
+
 ## What the prototype taught
 
 1. **Near matching: overlapping token runs, not hashed subtrees.** Size-weighted subtree hashes found zero near matches in every app tried, because one edit changes every ancestor's hash. Runs of 5 tokens work.
@@ -248,7 +262,7 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 5. A repeatable benchmark over pinned public projects: planted copies, hand labels and real merges, compared between two builds, so a change to matching shows at once whether it helped.
 
 Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods and functions are done.
-1. PHP classes, traits, interfaces and enums. Do not drop this: the clearest "delete, don't merge" examples are classes.
+1. PHP classes, traits, interfaces and enums are done.
 2. Framework knowledge, Laravel first. For each Laravel, Livewire and Filament base class and trait, the methods the framework calls, generated once from their source by a script in `spike/` and committed to `language.rs`, so the tool still reads no dependencies. It would replace the blanket skip for known classes, listing custom methods on models and components again, and catch the hooks in traits. Symfony after.
 3. Say "delete, don't merge" in `scan` when a copy is unused.
 4. Vue components.

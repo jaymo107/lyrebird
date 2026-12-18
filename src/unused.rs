@@ -1,4 +1,4 @@
-//! `unused`: functions and methods whose name is written nowhere else in the repository.
+//! `unused`: classes, functions and methods whose name is written nowhere else in the repository.
 
 use crate::language::{self, Declarations, Declared, DeclaredClass, Language};
 use crate::{changed::git, discover, in_parallel, read, unit};
@@ -38,6 +38,9 @@ struct Candidate {
 struct Declaring {
     candidates: Vec<Candidate>,
     classes: Vec<DeclaredClass>,
+    /// Where each class is, as a path from the folder asked about and from the repository.
+    class_paths: Vec<(String, String)>,
+    searched: HashSet<String>,
     strings: HashSet<String>,
     prefixes: HashSet<String>,
 }
@@ -49,15 +52,30 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
         .canonicalize()
         .map_err(|error| format!("cannot read {}: {error}", top.display()))?;
     let declaring = declarations(languages, root, &top);
-    let mentions = mentions(languages, &top, &declaring.candidates)?;
+    let mentions = mentions(languages, &top, &declaring)?;
     let mut by_name: HashMap<&str, Vec<&DeclaredClass>> = HashMap::new();
     for class in &declaring.classes {
         by_name.entry(&class.name).or_default().push(class);
     }
     let strings: HashSet<String> = declaring.strings.iter().map(|word| key(word)).collect();
+    let dead: HashSet<usize> = (0..declaring.classes.len())
+        .filter(|&at| {
+            let class = &declaring.classes[at];
+            class.listable.is_some()
+                && mentions.get(&key(&class.name)) == Some(&1)
+                && !under_any(&declaring.class_paths[at].1, &declaring.searched)
+                // By name alone: an application's own `Command` model would otherwise hide the
+                // dependency's class of the same name.
+                && !ancestors(class, &by_name).0.iter().any(|class| {
+                    class.parents.iter().any(|parent| language::found_by_parent(parent))
+                })
+        })
+        .collect();
     let mut items: Vec<Unused> = declaring
         .candidates
         .iter()
+        // A dead class is one item, methods and all.
+        .filter(|candidate| candidate.class.is_none_or(|class| !dead.contains(&class)))
         .filter(|candidate| mentions.get(&key(&candidate.function.name)) == Some(&1))
         .filter(|candidate| !built_with_a_prefix(&candidate.function.name, &declaring.prefixes))
         .filter(|candidate| {
@@ -72,6 +90,7 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
         })
         .map(|candidate| item(candidate, &declaring.classes))
         .collect();
+    items.extend(dead.iter().filter_map(|&at| class_item(&declaring, at)));
     items.sort_by(|a, b| {
         let size = |item: &Unused| item.end - item.start;
         size(b)
@@ -99,6 +118,27 @@ fn item(candidate: &Candidate, classes: &[DeclaredClass]) -> Unused {
     }
 }
 
+fn class_item(declaring: &Declaring, at: usize) -> Option<Unused> {
+    let class = &declaring.classes[at];
+    let (kind, lines) = class.listable?;
+    let (path, repo_path) = &declaring.class_paths[at];
+    Some(Unused {
+        path: path.clone(),
+        name: format!("{kind} {}", class.name),
+        start: lines.0,
+        end: lines.1,
+        outside: language::may_be_called_from_outside(repo_path),
+    })
+}
+
+fn under_any(path: &str, folders: &HashSet<String>) -> bool {
+    let own = path.rsplit_once('/').map_or("", |split| split.0);
+    let own = format!("/{}/", own.to_lowercase());
+    folders
+        .iter()
+        .any(|folder| own.contains(&format!("/{folder}/")))
+}
+
 fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
     let paths = discover(root, languages);
     let relative = |path: &Path, base: &Path| {
@@ -117,7 +157,14 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
     let mut all = Declaring::default();
     for (path, repo_path, declared) in found.into_iter().flatten() {
         let first = all.classes.len();
+        all.class_paths.extend(
+            declared
+                .classes
+                .iter()
+                .map(|_| (path.clone(), repo_path.clone())),
+        );
         all.classes.extend(declared.classes);
+        all.searched.extend(declared.searched);
         all.strings.extend(declared.strings);
         all.prefixes.extend(declared.prefixes);
         all.candidates
@@ -177,16 +224,20 @@ fn text_files(languages: &[Language], top: &Path) -> Result<Vec<String>, String>
     Ok(files)
 }
 
-/// How often each candidate's name is written in any text file, comments aside.
+/// How often each candidate's and class's name is written in any text file, comments aside.
 fn mentions(
     languages: &[Language],
     top: &Path,
-    candidates: &[Candidate],
+    declaring: &Declaring,
 ) -> Result<HashMap<String, usize>, String> {
     let files = text_files(languages, top)?;
-    let wanted: HashSet<String> = candidates
+    let classes = declaring.classes.iter().map(|class| &class.name);
+    let wanted: HashSet<String> = declaring
+        .candidates
         .iter()
-        .map(|candidate| key(&candidate.function.name))
+        .map(|candidate| &candidate.function.name)
+        .chain(classes)
+        .map(|name| key(name))
         .collect();
     let counted = in_parallel(&files, |_, name| count(languages, &top.join(name), &wanted));
     let mut total: HashMap<String, usize> = HashMap::new();
@@ -218,7 +269,12 @@ fn count<'a>(
     for word in unit::words(&String::from_utf8_lossy(&source)) {
         let word = word.trim_matches('-');
         let parts = word.contains('-').then(|| word.split('-'));
-        for spelled in std::iter::once(word).chain(parts.into_iter().flatten()) {
+        // `<x-alert-box>` is the Blade component `AlertBox`.
+        let component = word.strip_prefix("x-");
+        for spelled in std::iter::once(word)
+            .chain(component)
+            .chain(parts.into_iter().flatten())
+        {
             write_key(spelled, &mut spelling);
             if let Some(wanted) = wanted.get(&spelling) {
                 *counts.entry(wanted.as_str()).or_default() += 1;

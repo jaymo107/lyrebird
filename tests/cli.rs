@@ -2459,7 +2459,7 @@ fn listed_unused(output: &Output) -> Vec<String> {
     text(output)
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .map(|line| line.split(' ').nth(1).unwrap().to_string())
+        .map(|line| line.split_once(' ').unwrap().1.to_string())
         .collect()
 }
 
@@ -2736,6 +2736,12 @@ fn unused_leaves_alone_what_a_framework_or_string_may_call() {
                 "database/migrations/create.php",
                 class("class Create", &[public("reverseIt")]),
             ),
+            (
+                "classes.txt",
+                "Named Sluggable Marked ByVariable ByCallback Contracted Screen Renderer Widgets \
+                 StrictPolicy Rules Platform AppKernel Recipe Filters Scans Audit Create Plain\n"
+                    .to_string(),
+            ),
             // Controls: each is one step away from a rule above and is still reported.
             (
                 "app/Base.php",
@@ -2796,6 +2802,7 @@ fn unused_words_code_outside_callers_may_use() {
                 class("class Hook", &[public("renderPdf")]),
             ),
             ("src/Inner.php", class("class Inner", &[public("tidyUp")])),
+            ("classes.txt", "Api Hook Inner\n".to_string()),
         ],
     );
     let out = text(&run_in(&["unused"], &dir));
@@ -2843,6 +2850,186 @@ fn unused_under_a_folder_still_reads_the_whole_repository() {
     assert_eq!(json["items"][0]["path"], "Order.php");
     assert_eq!(json["items"][0]["name"], "Order::forgotten");
     assert!(short.contains("# omitted 1"), "{short}");
+}
+
+#[test]
+fn unused_lists_classes_traits_interfaces_and_enums_nothing_refers_to() {
+    let dir = unused_repo(
+        "unused-classes",
+        &[
+            (
+                "app/Dead.php",
+                class("final class Dead", &[public("insideDead")]),
+            ),
+            ("app/Forgotten.php", class("trait Forgotten", &[])),
+            ("app/Unmet.php", class("interface Unmet", &[])),
+            ("app/Unpicked.php", class("enum Unpicked", &[])),
+            (
+                "app/Noted.php",
+                "<?php\n\n// Noted\n/** @see Noted */\nclass Noted\n{\n}\n".to_string(),
+            ),
+            ("app/Built.php", class("class Built", &[public("spare")])),
+            ("app/Mixed.php", class("trait Mixed_", &[])),
+            ("app/Shape.php", class("interface Shape", &[])),
+            ("app/Colour.php", class("enum Colour", &[])),
+            (
+                "app/run.php",
+                "<?php\n\n$thing = new class {\n    use Mixed_;\n};\n\nfunction paint(Shape $shape)\n{\n    return [Colour::class, new Built, paint($shape)];\n}\n"
+                    .to_string(),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    let root = dir.canonicalize().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        text(&output),
+        format!(
+            "# lyrebird {} unused {}: 6 classes and functions, ~23 lines that nothing in this repo refers to. Callers outside it are not checked.\n\
+             app/Dead.php:3-9 class Dead\n\
+             app/Built.php:5-8 Built::spare\n\
+             app/Forgotten.php:3-5 trait Forgotten\n\
+             app/Noted.php:5-7 class Noted\n\
+             app/Unmet.php:3-5 interface Unmet\n\
+             app/Unpicked.php:3-5 enum Unpicked\n",
+            env!("CARGO_PKG_VERSION"),
+            root.display()
+        )
+    );
+}
+
+#[test]
+fn unused_leaves_alone_classes_a_framework_finds_by_itself() {
+    let found = [
+        ("database/migrations/a.php", "class AddColumn"),
+        ("app/Listeners/b.php", "class SendReceipt"),
+        ("tests/Unit/c.php", "class PriceTest"),
+        ("app/Policies/d.php", "class OrderAccess"),
+        ("app/e.php", "class InvoicePolicy"),
+        ("app/f.php", "class Nightly extends Command"),
+        ("app/g.php", "class Hourly extends BaseCommand"),
+        (
+            "app/h.php",
+            "class Audits implements EventSubscriberInterface",
+        ),
+        ("app/i.php", "class Access extends Voter"),
+        ("app/j.php", "#[AsController]\nclass Webhook"),
+        ("_ide_helper_models.php", "class IdeHelperOrder"),
+        ("app/k.php", "class AlertBox"),
+        ("app/l.php", "class UserProfile"),
+        ("app/m.php", "class Migrate extends MigrateCommand"),
+    ];
+    let mut files: Vec<(&str, String)> = found
+        .iter()
+        .map(|(path, header)| (*path, class(header, &[])))
+        .collect();
+    files.extend([
+        (
+            "app/Base.php",
+            class("class BaseCommand extends Command", &[]),
+        ),
+        // The application's own `Command` must not hide the dependency's.
+        (
+            "app/Models/Command.php",
+            class("class Command extends Model", &[]),
+        ),
+        (
+            "app/Routed.php",
+            class(
+                "class Routed",
+                &[method("#[Route('/a')]\n    public function show()")],
+            ),
+        ),
+        (
+            "resources/views/page.blade.php",
+            "<x-alert-box /> <livewire:user-profile />\n".to_string(),
+        ),
+        // Controls: none of these is found without being named.
+        (
+            "app/OrderResource.php",
+            class("class OrderResource extends JsonResource", &[]),
+        ),
+        (
+            "app/MailProvider.php",
+            class("class MailProvider extends ServiceProvider", &[]),
+        ),
+    ]);
+    let dir = unused_repo("unused-found", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        ["class MailProvider", "class OrderResource"]
+    );
+}
+
+#[test]
+fn unused_leaves_alone_classes_in_a_folder_the_code_searches() {
+    let searched = [
+        "app/Values/Preferences/Theme.php",
+        "app/Ai/Tools/Play.php",
+        "app/Labels/Sheets/Avery.php",
+        "app/Adapters/Jamf/JamfAdapter.php",
+        "app/Importers/Csv.php",
+        "app/Filament/Resources/Orders.php",
+        "src/Widgets/Clock.php",
+        "app/Maps/RowMap.php",
+        "app/Http/Controllers/Auth/ResetPasswordController.php",
+    ];
+    let elsewhere = ["app/Other/Stray.php", "app/Logs/Keeper.php"];
+    let mut files: Vec<(&str, String)> = searched
+        .iter()
+        .chain(&elsewhere)
+        .map(|path| {
+            let name = path.rsplit('/').next().unwrap().trim_end_matches(".php");
+            (*path, class(&format!("class {name}"), &[]))
+        })
+        .collect();
+    files.extend([
+        (
+            "app/Values/load.php",
+            "<?php\n\nreturn glob(__DIR__ . '/Preferences/*.php');\n".to_string(),
+        ),
+        (
+            "app/Agents/tools.php",
+            "<?php\n\nreturn Finder::create()->files()->in(app_path('Ai/Tools'));\n".to_string(),
+        ),
+        (
+            "app/Labels/all.php",
+            "<?php\n\nreturn File::allFiles(__DIR__);\n".to_string(),
+        ),
+        (
+            "app/adapters.php",
+            "<?php\n\n$class = 'App\\\\Adapters\\\\'.$kind;\n".to_string(),
+        ),
+        (
+            "app/importers.php",
+            "<?php\n\n$class = \"App\\\\Importers\\\\{$kind}\";\n".to_string(),
+        ),
+        (
+            "app/panel.php",
+            "<?php\n\n$panel->discoverResources(in: app_path('Filament/Resources'));\n".to_string(),
+        ),
+        (
+            "src/Support/widgets.php",
+            "<?php\n\n$found = scandir(__DIR__.'/../Widgets');\n".to_string(),
+        ),
+        (
+            "app/maps.php",
+            "<?php\n\n$class = sprintf('App\\\\Maps\\%sMap', $type);\n".to_string(),
+        ),
+        ("routes/web.php", "<?php\n\nAuth::routes();\n".to_string()),
+        // Controls: a root namespace, a file and a log pattern say nothing about these folders.
+        (
+            "app/Other/boot.php",
+            "<?php\n\nrequire __DIR__.'/helpers.php';\n$class = 'App\\\\'.$name;\n$logs = glob(storage_path('logs/*.log'));\n"
+                .to_string(),
+        ),
+    ]);
+    let dir = unused_repo("unused-searched", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["class Keeper", "class Stray"]);
 }
 
 #[test]

@@ -26,5 +26,13 @@
   {"name": "Paymenter", "url": "https://github.com/Paymenter/Paymenter", "commit": "e36ffddff4a713a9a3a9b7cfddf0eb924a275791", "set": "clean2"},
   {"name": "laravel-crm", "url": "https://github.com/krayin/laravel-crm", "commit": "d8f56150214ac5f89f3f6f5fc10e9254e84ec567", "set": "clean2", "scan": "packages"},
   {"name": "bagisto", "url": "https://github.com/bagisto/bagisto", "commit": "ce5d8edf5b8bdc69f19a3467b48c3a5ff87577fd", "set": "clean2", "scan": "packages"},
-  {"name": "laravel.io", "url": "https://github.com/laravelio/laravel.io", "commit": "244c784225466d04e42ee3aaa6d8da4c1bf9bc85", "set": "clean2"}
+  {"name": "laravel.io", "url": "https://github.com/laravelio/laravel.io", "commit": "244c784225466d04e42ee3aaa6d8da4c1bf9bc85", "set": "clean2"},
+  {"name": "pinkary", "url": "https://github.com/pinkary-project/pinkary.com", "commit": "af6bbd8447479e8562f2e2156641cf9d71c3e5b9", "set": "clean3"},
+  {"name": "LinkAce", "url": "https://github.com/Kovah/LinkAce", "commit": "58aaebab45b0ccdee17dc14fe2ae5b8f0d4d1faa", "set": "clean3"},
+  {"name": "UNIT3D", "url": "https://github.com/HDInnovations/UNIT3D", "commit": "8b88f4c8182eb3d3912ffef425c3224dcfd596f4", "set": "clean3"},
+  {"name": "OpnForm", "url": "https://github.com/OpnForm/OpnForm", "commit": "d1a382a537a6756717b3038b78bbf6167e12a95d", "set": "clean3"},
+  {"name": "convoy", "url": "https://github.com/ConvoyPanel/panel", "commit": "eb5a6ff8ee89784558d38fb55b8a6cdc23adf995", "set": "clean3"},
+  {"name": "vanguard", "url": "https://github.com/vanguardbackup/vanguard", "commit": "56ba668166f6d861cbd25b9804597b66d8be6131", "set": "clean3"},
+  {"name": "yaffa", "url": "https://github.com/kantorge/yaffa", "commit": "42712e79f8b7b8bb8456a3e406bcbb2a3b75a30a", "set": "clean3"},
+  {"name": "attendize", "url": "https://github.com/Attendize/Attendize", "commit": "9289acbab1583898fd85aeee66c7b613d8971deb", "set": "clean3"}
 ]

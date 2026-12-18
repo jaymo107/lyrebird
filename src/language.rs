@@ -32,6 +32,8 @@ pub struct DeclaredClass {
     pub contracts: Vec<String>,
     pub properties: Vec<String>,
     pub is_trait: bool,
+    /// `class`, `trait`, `interface` or `enum` and its lines, unless its own file excuses it.
+    pub listable: Option<(&'static str, (usize, usize))>,
 }
 
 #[derive(Default)]
@@ -42,6 +44,8 @@ pub struct Declarations {
     pub strings: Vec<String>,
     /// `render` where a file calls `'render'.$kind` by name, so `renderTable` is called too.
     pub prefixes: Vec<String>,
+    /// Folders a file finds classes in without naming them, such as `ai/tools`.
+    pub searched: Vec<String>,
 }
 
 pub fn is_library(repository: &Path) -> bool {
@@ -49,7 +53,7 @@ pub fn is_library(repository: &Path) -> bool {
         .is_ok_and(|manifest| php::unused::is_library(&manifest))
 }
 
-pub use php::unused::may_be_called_from_outside;
+pub use php::unused::{found_by_parent, may_be_called_from_outside};
 
 pub type Declare = fn(&str, Node, &[u8]) -> Declarations;
 

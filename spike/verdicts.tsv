@@ -1,11 +1,15 @@
 project	commit	path	name	verdict
+InvoiceShelf	59a418750d08	app/Domains/Receivables/Application/TransactionService.php	class TransactionService	right
 InvoiceShelf	59a418750d08	app/Domains/Reporting/Queries/CustomerStatementQuery.php	CustomerStatementQuery::accountSummary	right
 InvoiceShelf	59a418750d08	app/Domains/Sales/Application/CreditNoteService.php	CreditNoteService::remainingQuantities	right
+InvoiceShelf	59a418750d08	app/Domains/Sales/Http/Resources/RecurringInvoiceCollection.php	class RecurringInvoiceCollection	right
 InvoiceShelf	59a418750d08	app/Platform/Operations/Installation/Application/RequirementsChecker.php	RequirementsChecker::checkMysqlVersion	right
 InvoiceShelf	59a418750d08	app/Platform/Operations/Installation/Application/RequirementsChecker.php	RequirementsChecker::checkPgsqlVersion	right
 InvoiceShelf	59a418750d08	app/Platform/Operations/Installation/Application/RequirementsChecker.php	RequirementsChecker::checkSqliteVersion	right
 InvoiceShelf	59a418750d08	app/Platform/Pdf/Application/FontService.php	FontService::needsDownload	right
 InvoiceShelf	59a418750d08	app/Platform/Pdf/Rendering/PdfTemplateUtils.php	PdfTemplateUtils::findFormattedTemplate	right
+InvoiceShelf	59a418750d08	app/Platform/Storage/Http/Resources/FileDiskCollection.php	class FileDiskCollection	right
+InvoiceShelf	59a418750d08	app/Platform/Storage/Rules/FilesystemDisks.php	class FilesystemDisks	right
 Lychee	8d63d69e6371	app/Actions/Shop/PurchasableService.php	PurchasableService::getPhotoOptions	right
 Lychee	8d63d69e6371	app/Assets/Helpers.php	Helpers::exceptionTraceToText	right
 Lychee	8d63d69e6371	app/Assets/Helpers.php	Helpers::getUriWithQueryString	right
@@ -17,7 +21,13 @@ Paymenter	e36ffddff4a7	app/Classes/Navigation.php	Navigation::getActiveRoute	rig
 Paymenter	e36ffddff4a7	app/Classes/Settings.php	Settings::settingsObject	right
 Paymenter	e36ffddff4a7	app/Events/Invoice/GeneratePdf.php	GeneratePdf::setPdfFromContent	right
 Paymenter	e36ffddff4a7	app/Events/Invoice/GeneratePdf.php	GeneratePdf::setPdfFromPath	right
+Paymenter	e36ffddff4a7	app/Models/CouponProduct.php	class CouponProduct	right
+Paymenter	e36ffddff4a7	app/Models/ProductUpgrade.php	class ProductUpgrade	right
 Paymenter	e36ffddff4a7	app/Support/Passport/ScopeRegistry.php	ScopeRegistry::addMany	right
+UNIT3D	8b88f4c8182e	app/Events/CommentCreated.php	class CommentCreated	right
+UNIT3D	8b88f4c8182e	app/Events/MessageEdited.php	class MessageEdited	right
+UNIT3D	8b88f4c8182e	app/Notifications/UserManualWarningExpire.php	class UserManualWarningExpire	right
+UNIT3D	8b88f4c8182e	app/Notifications/UserMaxWarningsReached.php	class UserMaxWarningsReached	right
 akaunting	67a1b703c144	app/Http/Middleware/TrustHosts.php	TrustHosts::hosts	wrong
 akaunting	67a1b703c144	app/Models/Common/Notification.php	Notification::prunable	wrong
 akaunting	67a1b703c144	app/Traits/Categories.php	Categories::addDirectCostCategoryType	right
@@ -33,21 +43,80 @@ akaunting	67a1b703c144	app/Traits/Transactions.php	Transactions::addIncomeType	r
 akaunting	67a1b703c144	app/Traits/Transactions.php	Transactions::getTransactionFormRoutesOfType	right
 akaunting	67a1b703c144	app/Traits/Uploads.php	Uploads::importMedia	right
 akaunting	67a1b703c144	app/View/Presenters/Menu.php	Menu::getCloseTagWrapper	wrong
+attendize	9289acbab158	app/Http/Controllers/EventQuestionsController.php	class EventQuestionsController	right
+attendize	9289acbab158	app/Http/Controllers/ImageController.php	class ImageController	right
+attendize	9289acbab158	app/Models/DiscountCode.php	class DiscountCode	right
+attendize	9289acbab158	app/Providers/ConfigServiceProvider.php	class ConfigServiceProvider	right
+attendize	9289acbab158	app/Transformers/EventTransformer.php	class EventTransformer	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Admin/src/Helpers/Reporting/Cart.php	Cart::getTodayCartsProgress	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Admin/src/Helpers/Reporting/Cart.php	Cart::getTotalCartsProgress	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Attribute/src/Models/AttributeGroupTranslationProxy.php	class AttributeGroupTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Attribute/src/Models/AttributeOptionTranslationProxy.php	class AttributeOptionTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Attribute/src/Models/AttributeTranslationProxy.php	class AttributeTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Attribute/src/Repositories/AttributeOptionTranslationRepository.php	class AttributeOptionTranslationRepository	right
 bagisto	ce5d8edf5b8b	packages/Webkul/BookingProduct/src/Helpers/Booking.php	Booking::isBookingCancellationAllowed	right
+bagisto	ce5d8edf5b8b	packages/Webkul/BookingProduct/src/Models/BookingProductEventTicketTranslationProxy.php	class BookingProductEventTicketTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/CMS/src/Models/PageProxy.php	class PageProxy	wrong
 bagisto	ce5d8edf5b8b	packages/Webkul/CMS/src/Repositories/PageRepository.php	PageRepository::findByUrlKey	right
 bagisto	ce5d8edf5b8b	packages/Webkul/CMS/src/Repositories/PageRepository.php	PageRepository::findByUrlKeyOrFail	right
+bagisto	ce5d8edf5b8b	packages/Webkul/CartRule/src/Models/CartRuleCustomerProxy.php	class CartRuleCustomerProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/CartRule/src/Models/CartRuleTranslationProxy.php	class CartRuleTranslationProxy	wrong
 bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Core.php	Core::channelTimeStamp	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Core.php	Core::taxRateAsIdentifier	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Enums/SupportedDatabaseEnum.php	SupportedDatabaseEnum::isMysql	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Models/AddressProxy.php	class AddressProxy	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Models/ChannelTranslationProxy.php	class ChannelTranslationProxy	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Models/CountryProxy.php	class CountryProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Models/CountryStateTranslationProxy.php	class CountryStateTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Core/src/Models/CountryTranslationProxy.php	class CountryTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Customer/src/Models/CompareItemProxy.php	class CompareItemProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Customer/src/Notifications/CustomerResetPassword.php	class CustomerResetPassword	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Customer/src/Notifications/CustomerUpdatePassword.php	class CustomerUpdatePassword	right
+bagisto	ce5d8edf5b8b	packages/Webkul/DataGrid/src/Models/SavedFilterProxy.php	class SavedFilterProxy	wrong
 bagisto	ce5d8edf5b8b	packages/Webkul/DataTransfer/src/Helpers/Importers/Concerns/DownloadsImages.php	DownloadsImages::isSafeRemoteUrl	right
+bagisto	ce5d8edf5b8b	packages/Webkul/EUWithdrawal/src/Models/WithdrawalProxy.php	class WithdrawalProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/GDPR/src/Models/GDPRDataRequestProxy.php	class GDPRDataRequestProxy	wrong
 bagisto	ce5d8edf5b8b	packages/Webkul/Installer/src/Helpers/EnvironmentManager.php	EnvironmentManager::generateKey	right
 bagisto	ce5d8edf5b8b	packages/Webkul/MagicAI/src/AiProvider.php	AiProvider::defaultImageProvider	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Marketing/src/Models/SearchSynonymProxy.php	class SearchSynonymProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Marketing/src/Models/SearchTermProxy.php	class SearchTermProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Marketing/src/Models/URLRewriteProxy.php	class URLRewriteProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Omnibus/src/Models/OmnibusPriceProxy.php	class OmnibusPriceProxy	wrong
 bagisto	ce5d8edf5b8b	packages/Webkul/PayGlocal/src/Enums/PayGlocalPaymentStatus.php	PayGlocalPaymentStatus::isCancelled	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Product/src/Helpers/Review.php	Review::getReviews	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Product/src/Models/ProductBundleOptionTranslationProxy.php	class ProductBundleOptionTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Product/src/Models/ProductCustomizableOptionTranslationProxy.php	class ProductCustomizableOptionTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Product/src/Models/ProductImageTranslationProxy.php	class ProductImageTranslationProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Product/src/Models/ProductSalableInventoryProxy.php	class ProductSalableInventoryProxy	wrong
 bagisto	ce5d8edf5b8b	packages/Webkul/Product/src/Services/Search/Engines/ElasticSearchEngine.php	ElasticSearchEngine::getMinPrice	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Product/src/Type/AbstractType.php	AbstractType::getTaxCategory	right
+bagisto	ce5d8edf5b8b	packages/Webkul/RMA/src/Models/RMACustomFieldOptionProxy.php	class RMACustomFieldOptionProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/RMA/src/Models/RMAReasonResolutionProxy.php	class RMAReasonResolutionProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/RMA/src/Models/RMARuleProxy.php	class RMARuleProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Sales/src/Models/SequenceCounterProxy.php	class SequenceCounterProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Sales/src/Repositories/OrderAddressRepository.php	class OrderAddressRepository	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Sitemap/src/Models/SitemapProxy.php	class SitemapProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/SocialLogin/src/Models/CustomerSocialAccountProxy.php	class CustomerSocialAccountProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Tax/src/Models/TaxMapProxy.php	class TaxMapProxy	wrong
+bagisto	ce5d8edf5b8b	packages/Webkul/Tax/src/Repositories/TaxMapRepository.php	class TaxMapRepository	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Theme/src/Exceptions/ThemeAlreadyExists.php	class ThemeAlreadyExists	right
+bagisto	ce5d8edf5b8b	packages/Webkul/Theme/src/Models/SectionTranslationProxy.php	class SectionTranslationProxy	wrong
+convoy	eb5a6ff8ee89	app/Casts/NullableEncrypter.php	class NullableEncrypter	right
+convoy	eb5a6ff8ee89	app/Data/Server/ConsoleCredentialsData.php	class ConsoleCredentialsData	right
+convoy	eb5a6ff8ee89	app/Data/Server/Deployments/ServerDeploymentData.php	class ServerDeploymentData	right
+convoy	eb5a6ff8ee89	app/Data/Server/MacAddressData.php	class MacAddressData	right
+convoy	eb5a6ff8ee89	app/Data/Server/MediaData.php	class MediaData	right
+convoy	eb5a6ff8ee89	app/Data/Server/Proxmox/Usages/ServerUsagesData.php	class ServerUsagesData	right
+convoy	eb5a6ff8ee89	app/Enums/Cluster/ResourceType.php	enum ResourceType	right
+convoy	eb5a6ff8ee89	app/Exceptions/Service/Network/AddressInUseException.php	class AddressInUseException	right
+convoy	eb5a6ff8ee89	app/Extensions/Spatie/Data/CarbonIntervalTransformer.php	class CarbonIntervalTransformer	right
+convoy	eb5a6ff8ee89	app/Extensions/Spatie/Data/Casts/CommaSeparatedArrayCast.php	class CommaSeparatedArrayCast	right
+convoy	eb5a6ff8ee89	app/Http/Middleware/Client/Server/ServerInstalled.php	class ServerInstalled	right
+convoy	eb5a6ff8ee89	app/Http/Middleware/Client/Server/ServerNotInstalled.php	class ServerNotInstalled	right
+convoy	eb5a6ff8ee89	app/Http/Middleware/ForceJsonResponse.php	class ForceJsonResponse	right
+convoy	eb5a6ff8ee89	app/Http/Requests/Auth/LoginRequest.php	class LoginRequest	right
+convoy	eb5a6ff8ee89	app/Services/Proxmox/Server/ProxmoxSnapshotClient.php	class ProxmoxSnapshotClient	right
+convoy	eb5a6ff8ee89	app/Validation/ValidateAddressType.php	class ValidateAddressType	right
 coolify	ab89519b4f88	app/Enums/ManagedDnsDeletionResult.php	ManagedDnsDeletionResult::removedFromProvider	right
 coolify	ab89519b4f88	app/Livewire/Boarding/Index.php	Index::createNewServer	right
 coolify	ab89519b4f88	app/Livewire/Concerns/InteractsWithCloudflareDomainConnect.php	InteractsWithCloudflareDomainConnect::defaultDnsHostname	right
@@ -63,6 +132,25 @@ coolify	ab89519b4f88	app/Models/UserChangelogRead.php	UserChangelogRead::isReadB
 coolify	ab89519b4f88	app/Services/ProxyDashboardCacheService.php	ProxyDashboardCacheService::clearCacheForServers	right
 coolify	ab89519b4f88	app/Support/ValidationPatterns.php	ValidationPatterns::dockerNetworkMessages	right
 coolify	ab89519b4f88	app/Traits/HasConfiguration.php	HasConfiguration::getConfigurationAsJson	right
+firefly-iii	c6ce496b446f	app/Api/V1/Requests/Generic/SingleDateRequest.php	class SingleDateRequest	right
+firefly-iii	c6ce496b446f	app/Http/Controllers/Json/AutoCompleteController.php	class AutoCompleteController	right
+firefly-iii	c6ce496b446f	app/Http/Requests/BudgetIncomeRequest.php	class BudgetIncomeRequest	right
+firefly-iii	c6ce496b446f	app/Mail/AccessTokenCreatedMail.php	class AccessTokenCreatedMail	right
+firefly-iii	c6ce496b446f	app/Mail/AdminTestMail.php	class AdminTestMail	right
+firefly-iii	c6ce496b446f	app/Mail/RegisteredUser.php	class RegisteredUser	right
+firefly-iii	c6ce496b446f	app/Mail/RequestedNewPassword.php	class RequestedNewPassword	right
+firefly-iii	c6ce496b446f	app/Notifications/ReturnsSettings.php	class ReturnsSettings	right
+firefly-iii	c6ce496b446f	app/Providers/BroadcastServiceProvider.php	class BroadcastServiceProvider	right
+freescout	e84ef4026707	app/Observers/SendLogObserver.php	class SendLogObserver	right
+invoiceninja	40a67c460687	app/DataMapper/EmailSpooledForSend.php	class EmailSpooledForSend	right
+invoiceninja	40a67c460687	app/Exceptions/ResourceDependencyMissing.php	class ResourceDependencyMissing	right
+invoiceninja	40a67c460687	app/Http/Requests/BankTransaction/AdminBankTransactionRequest.php	class AdminBankTransactionRequest	right
+invoiceninja	40a67c460687	app/Http/Requests/BankTransaction/UploadBankTransactionRequest.php	class UploadBankTransactionRequest	right
+invoiceninja	40a67c460687	app/Http/Requests/Client/AdjustClientLedgerRequest.php	class AdjustClientLedgerRequest	right
+invoiceninja	40a67c460687	app/Http/ValidationRules/Invoice/LockedInvoiceRule.php	class LockedInvoiceRule	right
+invoiceninja	40a67c460687	app/Jobs/Invoice/InvoiceWorkflowSettings.php	class InvoiceWorkflowSettings	right
+invoiceninja	40a67c460687	app/Repositories/Import/Quickbooks/Contracts/RepositoryInterface.php	interface RepositoryInterface	right
+invoiceninja	40a67c460687	app/Services/Quickbooks/Cdc/CdcSyncService.php	class CdcSyncService	right
 kanboard	74d0b1205eab	app/Model/ProjectModel.php	ProjectModel::getByIdWithOwner	right
 kanboard	74d0b1205eab	app/Model/ProjectModel.php	ProjectModel::getListByStatus	right
 kanboard	74d0b1205eab	app/Schema/Mysql.php	version_131	wrong
@@ -78,7 +166,18 @@ kanboard	74d0b1205eab	libs/swiftmailer/classes/Swift/Mime/Headers/MailboxHeader.
 kanboard	74d0b1205eab	libs/swiftmailer/classes/Swift/Mime/Headers/MailboxHeader.php	Swift_Mime_Headers_MailboxHeader::setAddresses	right
 kanboard	74d0b1205eab	libs/swiftmailer/classes/Swift/Mime/SimpleMessage.php	Swift_Mime_SimpleMessage::addCc	right
 kanboard	74d0b1205eab	libs/swiftmailer/classes/Swift/Plugins/MessageLogger.php	Swift_Plugins_MessageLogger::countMessages	right
+koel	071385a7ea10	app/Casts/Podcast/EnclosureCast.php	class EnclosureCast	right
+koel	071385a7ea10	app/Exceptions/LocalStorageRequiredException.php	class LocalStorageRequiredException	right
+koel	071385a7ea10	app/Exceptions/UnsupportedSongStorageTypeException.php	class UnsupportedSongStorageTypeException	right
+koel	071385a7ea10	app/Http/Requests/API/Artist/ArtistImageStoreRequest.php	class ArtistImageStoreRequest	right
+koel	071385a7ea10	app/Http/Requests/API/Playlist/PlaylistSongUpdateRequest.php	class PlaylistSongUpdateRequest	right
+koel	071385a7ea10	app/Http/Requests/SpotifyCallbackRequest.php	class SpotifyCallbackRequest	right
+koel	071385a7ea10	app/Services/Contracts/ObjectStorageInterface.php	interface ObjectStorageInterface	right
+koel	071385a7ea10	app/Values/LastfmLoveTrackParameters.php	class LastfmLoveTrackParameters	right
+koel	071385a7ea10	app/Values/Transcoding/TranscodeResult.php	class TranscodeResult	right
+laravel-crm	d8f56150214a	packages/Webkul/Activity/src/Repositories/ParticipantRepository.php	class ParticipantRepository	right
 laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Helpers/Reporting/Lead.php	Lead::getTotalLeadValueProgress	right
+laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Models/NotificationProxy.php	class NotificationProxy	wrong
 laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Traits/ProvideDropdownOptions.php	ProvideDropdownOptions::getActivityTypeDropdownOptions	right
 laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Traits/ProvideDropdownOptions.php	ProvideDropdownOptions::getAttributeTypeDropdownOptions	right
 laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Traits/ProvideDropdownOptions.php	ProvideDropdownOptions::getOrganizationDropdownOptions	right
@@ -86,13 +185,22 @@ laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Traits/ProvideDropdownOptions
 laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Traits/ProvideDropdownOptions.php	ProvideDropdownOptions::getUserDropdownOptions	right
 laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Traits/ProvideDropdownOptions.php	ProvideDropdownOptions::getWarehouseDropdownOptions	right
 laravel-crm	d8f56150214a	packages/Webkul/Admin/src/Traits/ScopesMailAccess.php	ScopesMailAccess::emailOwnerIds	right
+laravel-crm	d8f56150214a	packages/Webkul/Automation/src/Models/WebhookProxy.php	class WebhookProxy	wrong
+laravel-crm	d8f56150214a	packages/Webkul/Automation/src/Models/WorkflowProxy.php	class WorkflowProxy	wrong
 laravel-crm	d8f56150214a	packages/Webkul/Core/src/Core.php	Core::getSingletonInstance	right
 laravel-crm	d8f56150214a	packages/Webkul/Core/src/Menu/MenuItem.php	MenuItem::setPosition	right
+laravel-crm	d8f56150214a	packages/Webkul/Core/src/Models/CoreConfigProxy.php	class CoreConfigProxy	wrong
+laravel-crm	d8f56150214a	packages/Webkul/Core/src/Models/CountryProxy.php	class CountryProxy	wrong
+laravel-crm	d8f56150214a	packages/Webkul/Core/src/Models/CountryStateProxy.php	class CountryStateProxy	wrong
 laravel-crm	d8f56150214a	packages/Webkul/Core/src/ViewRenderEventManager.php	ViewRenderEventManager::addTemplate	right
 laravel-crm	d8f56150214a	packages/Webkul/Core/src/ViewRenderEventManager.php	ViewRenderEventManager::getParam	right
+laravel-crm	d8f56150214a	packages/Webkul/DataGrid/src/Models/SavedFilterProxy.php	class SavedFilterProxy	wrong
 laravel-crm	d8f56150214a	packages/Webkul/DataTransfer/src/Helpers/Importers/Products/Importer.php	Importer::loadUnloadedSKUs	right
 laravel-crm	d8f56150214a	packages/Webkul/DataTransfer/src/Helpers/Importers/Products/Importer.php	Importer::saveChannels	right
 laravel-crm	d8f56150214a	packages/Webkul/Email/src/Helpers/Parser.php	Parser::getFromName	right
+laravel-crm	d8f56150214a	packages/Webkul/GoogleContact/src/Models/GoogleContactAccountProxy.php	class GoogleContactAccountProxy	wrong
+laravel.io	244c78422546	app/Queries/SearchArticles.php	class SearchArticles	right
+laravel.io	244c78422546	app/Queries/SearchReplies.php	class SearchReplies	right
 librenms	68191c5dee61	LibreNMS/Device/YamlDiscovery.php	YamlDiscovery::fillValues	right
 librenms	68191c5dee61	LibreNMS/Enum/ImageFormat.php	ImageFormat::getImageEnd	right
 librenms	68191c5dee61	LibreNMS/Enum/ProcessType.php	ProcessType::verbPresent	right
@@ -123,9 +231,13 @@ matomo	19f8436d4d76	libs/Zend/Db/Statement.php	Zend_Db_Statement::getDriverState
 matomo	19f8436d4d76	libs/Zend/Session.php	Zend_Session::forgetMe	right
 matomo	19f8436d4d76	plugins/Referrers/API.php	API::getNumberOfDistinctKeywords	right
 matomo	19f8436d4d76	plugins/UserId/Reports/GetUsers.php	GetUsers::getColumnsToDisplay	right
+pelican	aea90cb0aa99	app/Extensions/OAuth/Schemas/CommonSchema.php	class CommonSchema	right
 pelican	aea90cb0aa99	app/Repositories/Daemon/DaemonServerRepository.php	DaemonServerRepository::requestArchive	right
 pelican	aea90cb0aa99	app/Repositories/Daemon/DaemonServerRepository.php	DaemonServerRepository::revokeUserJTI	right
+pelican	aea90cb0aa99	app/Services/Eggs/Variables/VariableCreationService.php	class VariableCreationService	right
+pelican	aea90cb0aa99	app/Services/Eggs/Variables/VariableUpdateService.php	class VariableUpdateService	right
 pelican	aea90cb0aa99	app/Services/WebhookService.php	WebhookService::getAllEvents	right
+pelican	aea90cb0aa99	app/Services/WebhookService.php	class WebhookService	right
 pelican	aea90cb0aa99	app/Traits/Filament/CanCustomizeHeaderActions.php	CanCustomizeHeaderActions::registerCustomHeaderActions	right
 pelican	aea90cb0aa99	app/Traits/Filament/CanCustomizeHeaderWidgets.php	CanCustomizeHeaderWidgets::getHeaderWidgets	wrong
 pelican	aea90cb0aa99	app/Traits/Filament/CanCustomizeHeaderWidgets.php	CanCustomizeHeaderWidgets::registerCustomHeaderWidgets	right
@@ -135,6 +247,15 @@ pelican	aea90cb0aa99	app/Traits/Filament/CanCustomizeRelations.php	CanCustomizeR
 pelican	aea90cb0aa99	app/Traits/Filament/CanCustomizeSteps.php	CanCustomizeSteps::registerCustomSteps	right
 pelican	aea90cb0aa99	app/Traits/Filament/CanModifyForm.php	CanModifyForm::modifyForm	right
 pelican	aea90cb0aa99	app/Traits/Filament/CanModifyTable.php	CanModifyTable::modifyTable	right
+pixelfed	665d9f9cc4fc	app/Http/Controllers/CircleProfileController.php	class CircleProfileController	right
+pixelfed	665d9f9cc4fc	app/Http/Controllers/CollectionItemController.php	class CollectionItemController	right
+pixelfed	665d9f9cc4fc	app/Http/Controllers/NotificationController.php	class NotificationController	right
+pixelfed	665d9f9cc4fc	app/Jobs/DirectPipeline/DirectDeletePipeline.php	class DirectDeletePipeline	right
+pixelfed	665d9f9cc4fc	app/Jobs/GroupsPipeline/ImageS3DeletePipeline.php	class ImageS3DeletePipeline	right
+pixelfed	665d9f9cc4fc	app/Transformer/ActivityPub/ProfileOutbox.php	class ProfileOutbox	right
+pixelfed	665d9f9cc4fc	app/Transformer/Api/AccountWithStatusesTransformer.php	class AccountWithStatusesTransformer	right
+pixelfed	665d9f9cc4fc	app/Transformer/Api/ApplicationTransformer.php	class ApplicationTransformer	right
+pixelfed	665d9f9cc4fc	app/Transformer/Api/FilterTransformer.php	class FilterTransformer	right
 pterodactyl	b75bb8801781	app/Events/ActivityLogged.php	ActivityLogged::isServerEvent	right
 pterodactyl	b75bb8801781	app/Extensions/Backups/BackupManager.php	BackupManager::setDefaultAdapter	right
 pterodactyl	b75bb8801781	app/Models/Server.php	Server::hasTag	right
@@ -142,10 +263,45 @@ roadmap	3a7c34d7dcc7	app/Filament/Pages/Widget.php	Widget::getSubheading	wrong
 roadmap	3a7c34d7dcc7	app/Http/Middleware/TrustHosts.php	TrustHosts::hosts	wrong
 roadmap	3a7c34d7dcc7	app/Providers/EventServiceProvider.php	EventServiceProvider::shouldDiscoverEvents	wrong
 roadmap	3a7c34d7dcc7	app/Traits/Sluggable.php	Sluggable::getRouteKeyName	wrong
+server	4e636245a2f7	build/psalm/StaticVarsTest.php	class StaticVarsTest	wrong
+snipe-it	4e0fa4acbc02	app/Exceptions/UserDoestExistException.php	class UserDoestExistException	right
+snipe-it	4e0fa4acbc02	app/Http/Controllers/Auth/RegisterController.php	class RegisterController	right
+snipe-it	4e0fa4acbc02	app/Http/Middleware/RedirectIfAuthenticated.php	class RedirectIfAuthenticated	right
 speedtest-tracker	9c364322cf1b	app/Filament/Widgets/Concerns/HasChartFilters.php	HasChartFilters::getFilters	wrong
+vanguard	56ba668166f6	app/Exceptions/S3ConnectionException.php	class S3ConnectionException	right
+vanguard	56ba668166f6	app/Exceptions/SSHConnectionException.php	class SSHConnectionException	right
+vanguard	56ba668166f6	app/Exceptions/TaskBackupFileRotationException.php	class TaskBackupFileRotationException	right
+vanguard	56ba668166f6	app/Support/ServerConnection/Concerns/ManagesCommands.php	trait ManagesCommands	right
+vanguard	56ba668166f6	app/Support/ServerConnection/Concerns/ManagesConnections.php	trait ManagesConnections	right
+vanguard	56ba668166f6	app/Support/ServerConnection/Concerns/ManagesFiles.php	trait ManagesFiles	right
+vanguard	56ba668166f6	rector/rules/ReplaceCommandOutputStyleRector.php	class ReplaceCommandOutputStyleRector	right
+vito	1807d1279006	app/Console/Commands/CheckPendingDomainsCommand.php	class CheckPendingDomainsCommand	wrong
+vito	1807d1279006	app/Console/Commands/CheckServerUpdatesCommand.php	class CheckServerUpdatesCommand	wrong
+vito	1807d1279006	app/Console/Commands/CheckServersConnectionCommand.php	class CheckServersConnectionCommand	wrong
+vito	1807d1279006	app/Console/Commands/CheckSslExpiriesCommand.php	class CheckSslExpiriesCommand	wrong
+vito	1807d1279006	app/Console/Commands/CheckStalledEnvironmentDeploymentsCommand.php	class CheckStalledEnvironmentDeploymentsCommand	wrong
+vito	1807d1279006	app/Console/Commands/ClearLogsCommand.php	class ClearLogsCommand	wrong
+vito	1807d1279006	app/Console/Commands/CreateUserCommand.php	class CreateUserCommand	wrong
+vito	1807d1279006	app/Console/Commands/DeleteOlderMetricsCommand.php	class DeleteOlderMetricsCommand	wrong
+vito	1807d1279006	app/Console/Commands/GetMetricsCommand.php	class GetMetricsCommand	wrong
+vito	1807d1279006	app/Console/Commands/ReconcileBackupsCommand.php	class ReconcileBackupsCommand	wrong
+vito	1807d1279006	app/Console/Commands/ReconcileNetworksCommand.php	class ReconcileNetworksCommand	wrong
+vito	1807d1279006	app/Console/Commands/RenewSslCertificatesCommand.php	class RenewSslCertificatesCommand	wrong
+vito	1807d1279006	app/Console/Commands/RunBackupCommand.php	class RunBackupCommand	wrong
+vito	1807d1279006	app/Console/Commands/RunServerAutoUpdatesCommand.php	class RunServerAutoUpdatesCommand	wrong
+vito	1807d1279006	app/Console/Commands/SyncGithubAppInstallationsCommand.php	class SyncGithubAppInstallationsCommand	wrong
+vito	1807d1279006	app/Console/Commands/SyncRepositoryGitHooksCommand.php	class SyncRepositoryGitHooksCommand	wrong
+vito	1807d1279006	app/Console/Commands/VacuumDatabaseCommand.php	class VacuumDatabaseCommand	wrong
+vito	1807d1279006	app/Console/Commands/WebSocketServeCommand.php	class WebSocketServeCommand	wrong
+vito	1807d1279006	app/Exceptions/FailedToDeleteServer.php	class FailedToDeleteServer	right
+vito	1807d1279006	app/Exceptions/GitRepositoryNotFound.php	class GitRepositoryNotFound	right
+vito	1807d1279006	app/Exceptions/SSHUploadFailed.php	class SSHUploadFailed	right
+vito	1807d1279006	app/Http/Resources/ServerIpAddressResource.php	class ServerIpAddressResource	right
 vito	1807d1279006	app/Models/File.php	File::isExtractable	right
 vito	1807d1279006	app/Models/ServerLog.php	ServerLog::getRouteKey	wrong
 vito	1807d1279006	app/Models/SshKey.php	SshKey::existsOnServer	right
+vito	1807d1279006	app/Notifications/ServerInstallationStarted.php	class ServerInstallationStarted	right
+vito	1807d1279006	app/Notifications/SourceControlDisconnected.php	class SourceControlDisconnected	right
 vito	1807d1279006	app/SSH/OS/OS.php	OS::editFileAs	right
 vito	1807d1279006	app/Services/ManagesNetworking.php	ManagesNetworking::networkingIsOpen	right
 vito	1807d1279006	app/Support/Testing/SSHFake.php	SSHFake::assertExecuted	right
@@ -164,3 +320,6 @@ wallabag	b881210856e9	src/Form/Type/CompromisedPasswordExtension.php	Compromised
 wallabag	b881210856e9	src/Repository/AnnotationRepository.php	AnnotationRepository::findAnnotationById	right
 wallabag	b881210856e9	src/Repository/AnnotationRepository.php	AnnotationRepository::findOneByIdAndUserId	right
 wallabag	b881210856e9	src/Repository/EntryRepository.php	EntryRepository::findEmptyEntriesIdByUserId	right
+yaffa	42712e79f8b7	app/Exceptions/AiSchemaValidationException.php	class AiSchemaValidationException	right
+yaffa	42712e79f8b7	app/Http/Controllers/Auth/ForgotPasswordController.php	class ForgotPasswordController	wrong
+yaffa	42712e79f8b7	app/Http/Controllers/Auth/ResetPasswordController.php	class ResetPasswordController	wrong
