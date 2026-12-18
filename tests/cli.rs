@@ -4365,3 +4365,26 @@ fn scan_no_unused_skips_the_check() {
     assert!(!plain.contains("unused"), "{plain}");
     assert!(!json.contains("unused"), "{json}");
 }
+
+const PASSAGE: [&str; 4] = [
+    "function collectUnique(items, limit) {\n  const kept = [];\n  const seen = new Set();\n  for (const item of items) {\n    const key = item.groupId + ':' + item.label;\n    if (seen.has(key) || kept.length >= limit) {\n      continue;\n    }\n    seen.add(key);\n    kept.push({ key, total: item.count * 2 });\n  }\n  return kept.sort((a, b) => a.total - b.total);\n}\n",
+    "function averageBy(rows, field) {\n  let sum = 0;\n  let counted = 0;\n  for (const row of rows) {\n    const value = Number(row[field]);\n    if (Number.isNaN(value)) {\n      continue;\n    }\n    sum += value;\n    counted += 1;\n  }\n  if (counted === 0) {\n    return null;\n  }\n  return Math.round((sum / counted) * 100) / 100;\n}\n",
+    "function describeRange(low, high, unit) {\n  const parts = [];\n  if (low !== undefined) {\n    parts.push('from ' + low + ' ' + unit);\n  }\n  if (high !== undefined) {\n    parts.push('up to ' + high + ' ' + unit);\n  }\n  const text = parts.join(' ');\n  return text.length > 0 ? text : 'any ' + unit;\n}\n",
+    "function splitByWeek(entries) {\n  const weeks = new Map();\n  for (const entry of entries) {\n    const week = Math.floor(entry.day / 7);\n    const bucket = weeks.get(week) ?? [];\n    bucket.push(entry.name);\n    weeks.set(week, bucket);\n  }\n  return [...weeks.entries()].map(([week, names]) => ({ week, names }));\n}\n",
+];
+
+#[test]
+fn copy_outside_a_longer_shared_passage_is_still_listed() {
+    let dir = temp_dir("third-copy");
+    write(&dir, "a.js", &PASSAGE.join("\n"));
+    write(&dir, "b.js", &PASSAGE.join("\n"));
+    write(&dir, "c.js", &PASSAGE[..2].join("\n"));
+    let report: Value = serde_json::from_str(&text(&run_in(
+        &["scan", "--json", "--level", "related"],
+        &dir,
+    )))
+    .unwrap();
+    let listed = groups_listing(&report, &["a.js", "b.js", "c.js"]);
+    assert!(!listed.is_empty(), "{report:#}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
