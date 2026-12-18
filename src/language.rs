@@ -17,8 +17,6 @@ pub struct Declared {
     pub lines: (usize, usize),
     pub private: bool,
     pub protected: bool,
-    /// A framework calls this name if the class comes from one.
-    pub outside_hook: bool,
     /// The property this would be the getter or setter of, spelled as `Class::properties` are.
     pub accesses: Option<String>,
 }
@@ -26,12 +24,22 @@ pub struct Declared {
 #[derive(Default)]
 pub struct DeclaredClass {
     pub name: String,
+    /// The name with its namespace.
+    pub full_name: String,
     /// What it extends, which is also among its `parents`.
     pub extends: Vec<String>,
     pub parents: Vec<String>,
+    /// `parents` again, each with its namespace as the file's `use` lines give it.
+    pub qualified: Vec<String>,
     pub contracts: Vec<String>,
     pub properties: Vec<String>,
+    /// Every method a subclass could override, with or without a body.
+    pub methods: Vec<String>,
     pub is_trait: bool,
+    /// It carries an attribute, which usually registers it, and what is built on it, with something.
+    pub attributed: bool,
+    /// `class`, `trait`, `interface` or `enum` and its lines, unless its own file excuses it.
+    pub listable: Option<(&'static str, (usize, usize))>,
 }
 
 #[derive(Default)]
@@ -42,6 +50,18 @@ pub struct Declarations {
     pub strings: Vec<String>,
     /// `render` where a file calls `'render'.$kind` by name, so `renderTable` is called too.
     pub prefixes: Vec<String>,
+    /// The file calls something by a name it builds, such as `$object->$method()`.
+    pub dynamic: bool,
+    /// `Proxy` where a file builds a name as `$model.'Proxy'`.
+    pub endings: Vec<String>,
+    /// `on` and `Saved` where a file builds `'on'.$event.'Saved'`.
+    pub pairs: Vec<(String, String)>,
+    /// Method names it asks for or calls by name: `method_exists($this, 'afterSave')`.
+    pub called: Vec<String>,
+    /// Classes whose subclasses something looks for, such as the `Plugin` in `isSubclassOf(Plugin::class)`.
+    pub registered: Vec<String>,
+    /// Folders a file finds classes in without naming them, such as `ai/tools`.
+    pub searched: Vec<String>,
 }
 
 pub fn is_library(repository: &Path) -> bool {
@@ -49,7 +69,8 @@ pub fn is_library(repository: &Path) -> bool {
         .is_ok_and(|manifest| php::unused::is_library(&manifest))
 }
 
-pub use php::unused::may_be_called_from_outside;
+pub use php::unused::{may_be_called_from_outside, named_in_config};
+pub use php::vendor::{Vendor, folder as composer_folder, stem};
 
 pub type Declare = fn(&str, Node, &[u8]) -> Declarations;
 

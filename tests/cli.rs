@@ -2453,13 +2453,37 @@ fn unused_repo(name: &str, files: &[(&str, String)]) -> std::path::PathBuf {
     dir
 }
 
+/// Like `unused_repo`, with every class named once elsewhere, so only its methods can be listed.
+fn unused_repo_of_methods(name: &str, files: &[(&str, String)]) -> std::path::PathBuf {
+    let dir = unused_repo(name, files);
+    let named: Vec<String> = files
+        .iter()
+        .flat_map(|(_, contents)| contents.lines())
+        .filter_map(|line| {
+            let line = line
+                .trim_start_matches("abstract ")
+                .trim_start_matches("final ");
+            let rest = line
+                .strip_prefix("class ")
+                .or_else(|| line.strip_prefix("trait "))?;
+            rest.split(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+                .map(str::to_string)
+        })
+        .collect();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    write(&dir, "docs/classes.md", &named.join("\n"));
+    git(&dir, &["add", "-A"]);
+    dir
+}
+
 /// The names `unused` lists, in the order it lists them.
 fn listed_unused(output: &Output) -> Vec<String> {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     text(output)
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .map(|line| line.split(' ').nth(1).unwrap().to_string())
+        .map(|line| line.split_once(' ').unwrap().1.to_string())
         .collect()
 }
 
@@ -2557,27 +2581,11 @@ fn unused_counts_any_mention_in_a_text_file() {
 
 #[test]
 fn unused_leaves_alone_what_a_framework_or_string_may_call() {
-    let named = [
-        "scopeRecent",
-        "getTitleAttribute",
-        "setTitleAttribute",
-        "handle",
-        "onSaved",
-        "createRedisDriver",
-        "prepareUniqueRule",
-        "__invoke",
-    ];
+    let named = ["__invoke"];
     let dir = unused_repo(
         "unused-excused",
         &[
             ("app/Named.php", class("class Named", &named.map(public))),
-            (
-                "app/Sluggable.php",
-                class(
-                    "trait Sluggable",
-                    &[public("bootSluggable"), public("initializeSluggable")],
-                ),
-            ),
             (
                 "app/Marked.php",
                 class(
@@ -2632,9 +2640,7 @@ fn unused_leaves_alone_what_a_framework_or_string_may_call() {
                     "class Screen extends BaseScreen",
                     &[
                         method("protected function hiddenHook()"),
-                        public("updatedSearch"),
                         public("exportSheet"),
-                        public("boot"),
                     ],
                 ),
             ),
@@ -2712,14 +2718,6 @@ fn unused_leaves_alone_what_a_framework_or_string_may_call() {
                 ),
             ),
             (
-                "app/Filters.php",
-                class("class Filters", &[public("getTotalPriceProperty")]),
-            ),
-            (
-                "app/Scans.php",
-                class("trait Scans", &[public("mountScans")]),
-            ),
-            (
                 "app/schema.php",
                 "<?php\n\nfunction version_137($pdo)\n{\n    return 1;\n}\n".to_string(),
             ),
@@ -2736,6 +2734,12 @@ fn unused_leaves_alone_what_a_framework_or_string_may_call() {
                 "database/migrations/create.php",
                 class("class Create", &[public("reverseIt")]),
             ),
+            (
+                "classes.txt",
+                "Named Marked ByVariable ByCallback Contracted Screen Renderer Widgets \
+                 StrictPolicy Rules Platform AppKernel Recipe Audit Create Plain\n"
+                    .to_string(),
+            ),
             // Controls: each is one step away from a rule above and is still reported.
             (
                 "app/Base.php",
@@ -2746,9 +2750,6 @@ fn unused_leaves_alone_what_a_framework_or_string_may_call() {
                 class(
                     "class Plain extends Base",
                     &[
-                        public("online"),
-                        public("bootWidget"),
-                        public("getShade"),
                         method("protected function quietHelper()"),
                         public("exportRows"),
                         // `'render'.` builds `renderX`, not `rendered`.
@@ -2766,15 +2767,497 @@ fn unused_leaves_alone_what_a_framework_or_string_may_call() {
         listed_unused(&output),
         [
             "AppKernel::forgottenByKernel",
-            "Plain::online",
-            "Plain::bootWidget",
-            "Plain::getShade",
             "Plain::quietHelper",
             "Plain::exportRows",
             "Plain::rendered",
             "Plain::labelText",
             "Recipe::cookTime"
         ]
+    );
+}
+
+/// A dependency that declares some methods and builds, or asks for, the names of others.
+fn framework() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "vendor/fw/src/Model.php",
+            class(
+                "namespace Illuminate\\Database\\Eloquent;\n\nclass Model",
+                &[
+                    public("getRouteKey"),
+                    public("resolveRouteBinding"),
+                    public("getKeyName"),
+                    public("getTable"),
+                    public("toArray"),
+                    method(
+                        "public function find($key, $scope)\n    {\n        return $this->{'get'.$key.'Attribute'}() . $this->{'scope'.$scope}();\n    }\n    public function noop()",
+                    ),
+                ],
+            ),
+        ),
+        (
+            "vendor/fw/src/Command.php",
+            class(
+                "namespace Illuminate\\Console;\n\nclass Command",
+                &[
+                    method("protected function interact()"),
+                    method(
+                        "public function run()\n    {\n        return $this->laravel->call([$this, 'handle']);\n    }\n    public function noop()",
+                    ),
+                ],
+            ),
+        ),
+        (
+            "vendor/fw/src/Component.php",
+            class(
+                "namespace Livewire;\n\nclass Component",
+                &[method(
+                    "public function hooks($name)\n    {\n        $this->callTraitHook('hydrate');\n        $this->callTraitHook('queryString');\n        return $this->{'updated'.$name}();\n    }\n    public function noop()",
+                )],
+            ),
+        ),
+        (
+            "vendor/fw/src/ListRecords.php",
+            class(
+                "namespace Filament\\Resources\\Pages;\n\nclass ListRecords",
+                &[public("getHeaderWidgets")],
+            ),
+        ),
+        (
+            "vendor/fw/src/ShouldQueue.php",
+            class(
+                "namespace Illuminate\\Contracts\\Queue;\n\ninterface ShouldQueue",
+                &[],
+            ),
+        ),
+        (
+            "vendor/fw/src/Worker.php",
+            class(
+                "namespace Illuminate\\Queue;\n\nclass Worker",
+                &[method(
+                    "public function run($job)\n    {\n        return method_exists($job, 'retryUntil');\n    }\n    public function noop()",
+                )],
+            ),
+        ),
+        (
+            "vendor/fw/src/WebhookController.php",
+            class(
+                "namespace Laravel\\Cashier\\Http\\Controllers;\n\nclass WebhookController",
+                &[method(
+                    "public function webhook($type)\n    {\n        return $this->{'handle'.$type}();\n    }\n    public function noop()",
+                )],
+            ),
+        ),
+        (
+            "vendor/fw/src/Authenticatable.php",
+            class(
+                "namespace Illuminate\\Foundation\\Auth;\n\nclass User",
+                &[public("getAuthIdentifier")],
+            ),
+        ),
+        (
+            "vendor/fw/src/HasApiTokens.php",
+            class(
+                "namespace Laravel\\Sanctum;\n\ntrait HasApiTokens",
+                &[public("currentAccessToken")],
+            ),
+        ),
+        (
+            "vendor/fw/src/RegistersUsers.php",
+            class(
+                "namespace Illuminate\\Foundation\\Auth;\n\ntrait RegistersUsers",
+                &[public("showRegistrationForm")],
+            ),
+        ),
+        (
+            "vendor/backpack/crud/src/HasForm.php",
+            class(
+                "namespace Backpack\\CRUD;\n\ntrait HasForm",
+                &[method(
+                    "public function forms($operation)\n    {\n        return [$this->{'get'.$operation.'Form'}(), $this->{'post'.$operation.'Form'}()];\n    }\n    public function noop()",
+                )],
+            ),
+        ),
+    ]
+}
+
+fn with_framework(files: Vec<(&'static str, String)>) -> Vec<(&'static str, String)> {
+    [framework(), files].concat()
+}
+
+fn sorted(mut listed: Vec<String>) -> Vec<String> {
+    listed.sort();
+    listed
+}
+
+#[test]
+fn unused_lists_a_models_own_methods_but_not_what_the_installed_framework_calls() {
+    let model = "use Illuminate\\Database\\Eloquent\\Model;\n\n";
+    let dir = unused_repo_of_methods(
+        "unused-hooks-model",
+        &with_framework(vec![
+            (
+                "app/Post.php",
+                class(
+                    &format!("{model}class Post extends Model"),
+                    &[
+                        public("getRouteKey"),
+                        public("reindex"),
+                        method("protected function tidyUp()"),
+                        // PHP ignores capitals, so Eloquent finds this for `->avatar`.
+                        public("getAvatarattribute"),
+                        public("getAvatarPath"),
+                        public("scopeRecent"),
+                        public("scopeNever"),
+                    ],
+                ),
+            ),
+            ("docs/words.md", "avatar recent\n".to_string()),
+            (
+                "app/BaseModel.php",
+                class(&format!("{model}class BaseModel extends Model"), &[]),
+            ),
+            (
+                "app/Order.php",
+                class(
+                    "class Order extends BaseModel",
+                    &[public("resolveRouteBinding"), public("recount")],
+                ),
+            ),
+            // The other ways of writing the same parent.
+            (
+                "app/Aliased.php",
+                class(
+                    "use Illuminate\\Database\\Eloquent\\Model as Eloquent;\n\nclass Aliased extends Eloquent",
+                    &[public("getKeyName"), public("aliasedOwn")],
+                ),
+            ),
+            (
+                "app/Partial.php",
+                class(
+                    "use Illuminate\\Database\\{Eloquent};\n\nclass Partial extends Eloquent\\Model",
+                    &[public("getTable"), public("partialOwn")],
+                ),
+            ),
+            (
+                "app/Written.php",
+                class(
+                    "class Written extends \\Illuminate\\Database\\Eloquent\\Model",
+                    &[public("toArray"), public("writtenOwn")],
+                ),
+            ),
+            // The app's own `Command` does not hide that this one is Laravel's, and what it asks
+            // for by name comes with it.
+            ("app/Bus/Command.php", class("class Command", &[])),
+            (
+                "app/Sync.php",
+                class(
+                    "use Illuminate\\Console\\Command;\n\nclass Sync extends Command",
+                    &[
+                        method("protected function interact()"),
+                        public("handle"),
+                        public("syncedOwn"),
+                    ],
+                ),
+            ),
+        ]),
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        sorted(listed_unused(&output)),
+        [
+            "Aliased::aliasedOwn",
+            "Order::recount",
+            "Partial::partialOwn",
+            "Post::getAvatarPath",
+            "Post::reindex",
+            "Post::scopeNever",
+            "Post::tidyUp",
+            "Sync::syncedOwn",
+            "Written::writtenOwn"
+        ]
+    );
+}
+
+#[test]
+fn unused_knows_a_traits_hooks_from_the_classes_that_use_it() {
+    let dir = unused_repo_of_methods(
+        "unused-hooks-trait",
+        &with_framework(vec![
+            (
+                "app/HasWidgets.php",
+                class(
+                    "trait HasWidgets",
+                    &[public("getHeaderWidgets"), public("widgetRows")],
+                ),
+            ),
+            (
+                "app/ListOrders.php",
+                class(
+                    "use Filament\\Resources\\Pages\\ListRecords;\n\nclass ListOrders extends ListRecords",
+                    &["    use HasWidgets;\n".to_string()],
+                ),
+            ),
+            (
+                "app/Retries.php",
+                class(
+                    "trait Retries",
+                    &[public("retryUntil"), public("retryNote")],
+                ),
+            ),
+            (
+                "app/Ship.php",
+                class(
+                    "use Illuminate\\Contracts\\Queue\\ShouldQueue;\n\nclass Ship implements ShouldQueue",
+                    &["    use Retries;\n".to_string()],
+                ),
+            ),
+        ]),
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        sorted(listed_unused(&output)),
+        ["HasWidgets::widgetRows", "Retries::retryNote"]
+    );
+}
+
+#[test]
+fn unused_knows_installed_parents_traits_and_phps_interfaces() {
+    let dir = unused_repo(
+        "unused-hooks-first-party",
+        &with_framework(vec![(
+            "app/User.php",
+            class(
+                "use Illuminate\\Foundation\\Auth\\User as Authenticatable;\nuse Laravel\\Sanctum\\HasApiTokens;\n\nclass User extends Authenticatable implements \\JsonSerializable",
+                &[
+                    "    use HasApiTokens;\n".to_string(),
+                    public("jsonSerialize"),
+                    public("currentAccessToken"),
+                    public("ownMethod"),
+                ],
+            ),
+        )]),
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["User::ownMethod"]);
+}
+
+#[test]
+fn unused_still_skips_a_class_with_a_parent_it_does_not_know() {
+    let dir = unused_repo_of_methods(
+        "unused-hooks-unknown",
+        &[
+            // A third-party package may call anything, so knowing `Model` is not enough.
+            (
+                "app/Post.php",
+                class(
+                    "use Illuminate\\Database\\Eloquent\\Model;\nuse Spatie\\MediaLibrary\\InteractsWithMedia;\n\nclass Post extends Model",
+                    &[
+                        "    use InteractsWithMedia;\n".to_string(),
+                        public("searchShape"),
+                    ],
+                ),
+            ),
+            (
+                "app/Invoice.php",
+                class(
+                    "use Laravel\\Nova\\Resource;\n\nclass Invoice extends Resource",
+                    &[public("invoiceCards")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), Vec::<String>::new());
+}
+
+#[test]
+fn unused_reads_a_repository_that_declares_a_framework_type_as_its_own() {
+    let dir = unused_repo_of_methods(
+        "unused-hooks-own",
+        &[
+            (
+                "src/Command.php",
+                class("namespace Illuminate\\Console;\n\nclass Command", &[]),
+            ),
+            (
+                "src/Sync.php",
+                class(
+                    "use Illuminate\\Console\\Command;\n\nclass Sync extends Command",
+                    &[public("interact")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Sync::interact"]);
+}
+
+#[test]
+fn unused_leaves_alone_hooks_called_under_a_built_name() {
+    let dir = unused_repo_of_methods(
+        "unused-hooks-built",
+        &with_framework(vec![
+            // Livewire puts the trait's own name on the end of the hook's.
+            (
+                "app/SendsMail.php",
+                class(
+                    "trait SendsMail",
+                    &[
+                        public("hydrateSendsMail"),
+                        public("queryStringSendsMail"),
+                        public("hydrateSomethingElse"),
+                    ],
+                ),
+            ),
+            (
+                "app/Inbox.php",
+                class(
+                    "use Livewire\\Component;\n\nclass Inbox extends Component",
+                    &["    use SendsMail;\n".to_string()],
+                ),
+            ),
+            // Not an observer, so nothing calls a method for being named after a model event.
+            ("app/Bin.php", class("class Bin", &[public("restoring")])),
+            (
+                "app/StripeController.php",
+                class(
+                    "use Laravel\\Cashier\\Http\\Controllers\\WebhookController;\n\nclass StripeController extends WebhookController",
+                    &[
+                        method("protected function handleCheckoutSessionCompleted()"),
+                        method("protected function handleNeverSent()"),
+                        method("protected function lineItems()"),
+                    ],
+                ),
+            ),
+            (
+                "config/stripe.php",
+                "<?php\n\nreturn ['checkout_session_completed'];\n".to_string(),
+            ),
+        ]),
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        sorted(listed_unused(&output)),
+        [
+            "Bin::restoring",
+            "SendsMail::hydrateSomethingElse",
+            "StripeController::handleNeverSent",
+            "StripeController::lineItems"
+        ]
+    );
+}
+
+#[test]
+fn unused_sees_hooks_past_a_trait_a_second_package_folder_and_a_shared_name() {
+    let dir = unused_repo_of_methods(
+        "unused-hooks-reach",
+        &with_framework(vec![
+            // Livewire's property hooks, in a trait that only a component uses.
+            (
+                "app/Uploads.php",
+                class(
+                    "trait Uploads",
+                    &[public("updatedFormUploads"), public("uploadRows")],
+                ),
+            ),
+            (
+                "app/Editor.php",
+                class(
+                    "use Livewire\\Component;\n\nclass Editor extends Component",
+                    &["    use Uploads;\n".to_string()],
+                ),
+            ),
+            (
+                "config/forms.php",
+                "<?php\n\nreturn ['form_uploads'];\n".to_string(),
+            ),
+            // A trait from the dependency's second folder.
+            (
+                "app/Register.php",
+                class(
+                    "use Illuminate\\Foundation\\Auth\\RegistersUsers;\n\nclass Register",
+                    &[
+                        "    use RegistersUsers;\n".to_string(),
+                        public("showRegistrationForm"),
+                    ],
+                ),
+            ),
+            // The app's `Parser` is not the one its parent is built on.
+            (
+                "app/Modern.php",
+                class(
+                    "namespace App;\n\nuse Vendor\\Pdf\\Parser;\n\nclass Modern extends Parser",
+                    &[public("crossReference")],
+                ),
+            ),
+            (
+                "app/Compat/Parser.php",
+                class("namespace App\\Compat;\n\nclass Parser", &[]),
+            ),
+            // Written from inside the namespace, so this parent is the repository's own.
+            (
+                "app/Generated/Row.php",
+                class("namespace App\\Generated;\n\nclass Row", &[]),
+            ),
+            (
+                "app/Order.php",
+                class(
+                    "namespace App;\n\nclass Order extends Generated\\Row",
+                    &[public("orderTotal")],
+                ),
+            ),
+        ]),
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        sorted(listed_unused(&output)),
+        ["Order::orderTotal", "Uploads::uploadRows"]
+    );
+}
+
+#[test]
+fn unused_reads_a_name_built_around_a_word_the_code_writes() {
+    let dir = unused_repo_of_methods(
+        "unused-hooks-around",
+        &with_framework(vec![
+            // Backpack builds `getSMSForm` out of the operation's name.
+            (
+                "app/SMSOperation.php",
+                class(
+                    "use Backpack\\CRUD\\HasForm;\n\ntrait SMSOperation",
+                    &[
+                        "    use HasForm;\n".to_string(),
+                        public("getSMSForm"),
+                        public("postSMSForm"),
+                        public("getFaxForm"),
+                        // Three letters at one end of a name are too little to go on.
+                        public("resendSMS"),
+                    ],
+                ),
+            ),
+            (
+                "app/Sms.php",
+                class("class Sms", &["    use SMSOperation;\n".to_string()]),
+            ),
+            (
+                "app/routes.php",
+                "<?php\n\n$operation = 'SMS';\n".to_string(),
+            ),
+        ]),
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        sorted(listed_unused(&output)),
+        ["SMSOperation::getFaxForm", "SMSOperation::resendSMS"]
     );
 }
 
@@ -2796,6 +3279,7 @@ fn unused_words_code_outside_callers_may_use() {
                 class("class Hook", &[public("renderPdf")]),
             ),
             ("src/Inner.php", class("class Inner", &[public("tidyUp")])),
+            ("classes.txt", "Api Hook Inner\n".to_string()),
         ],
     );
     let out = text(&run_in(&["unused"], &dir));
@@ -2846,6 +3330,200 @@ fn unused_under_a_folder_still_reads_the_whole_repository() {
 }
 
 #[test]
+fn unused_lists_classes_traits_interfaces_and_enums_nothing_refers_to() {
+    let dir = unused_repo(
+        "unused-classes",
+        &[
+            (
+                "app/Dead.php",
+                class("final class Dead", &[public("insideDead")]),
+            ),
+            ("app/Forgotten.php", class("trait Forgotten", &[])),
+            ("app/Unmet.php", class("interface Unmet", &[])),
+            ("app/Unpicked.php", class("enum Unpicked", &[])),
+            (
+                "app/Noted.php",
+                "<?php\n\n// Noted\n/** @see Noted */\nclass Noted\n{\n}\n".to_string(),
+            ),
+            ("app/Built.php", class("class Built", &[public("spare")])),
+            ("app/Mixed.php", class("trait Mixed_", &[])),
+            ("app/Shape.php", class("interface Shape", &[])),
+            ("app/Colour.php", class("enum Colour", &[])),
+            (
+                "app/run.php",
+                "<?php\n\n$thing = new class {\n    use Mixed_;\n};\n\nfunction paint(Shape $shape)\n{\n    return [Colour::class, new Built, paint($shape)];\n}\n"
+                    .to_string(),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    let root = dir.canonicalize().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        text(&output),
+        format!(
+            "# lyrebird {} unused {}: 6 classes and functions, ~23 lines that nothing in this repo refers to. Callers outside it are not checked.\n\
+             app/Dead.php:3-9 class Dead\n\
+             app/Built.php:5-8 Built::spare\n\
+             app/Forgotten.php:3-5 trait Forgotten\n\
+             app/Noted.php:5-7 class Noted\n\
+             app/Unmet.php:3-5 interface Unmet\n\
+             app/Unpicked.php:3-5 enum Unpicked\n",
+            env!("CARGO_PKG_VERSION"),
+            root.display()
+        )
+    );
+}
+
+#[test]
+fn unused_leaves_alone_classes_a_framework_finds_by_itself() {
+    let found = [
+        ("database/migrations/a.php", "class AddColumn"),
+        ("app/Listeners/b.php", "class SendReceipt"),
+        ("tests/Unit/c.php", "class PriceTest"),
+        ("app/Policies/d.php", "class OrderAccess"),
+        ("app/e.php", "class InvoicePolicy"),
+        ("app/f.php", "class Nightly extends Command"),
+        ("app/g.php", "class Hourly extends BaseCommand"),
+        (
+            "app/h.php",
+            "class Audits implements EventSubscriberInterface",
+        ),
+        ("app/i.php", "class Access extends Voter"),
+        ("app/j.php", "#[AsController]\nclass Webhook"),
+        ("_ide_helper_models.php", "class IdeHelperOrder"),
+        ("app/k.php", "class AlertBox"),
+        ("app/l.php", "class UserProfile"),
+        ("app/m.php", "class Migrate extends MigrateCommand"),
+    ];
+    let mut files: Vec<(&str, String)> = found
+        .iter()
+        .map(|(path, header)| (*path, class(header, &[])))
+        .collect();
+    files.extend([
+        (
+            "app/Base.php",
+            class("class BaseCommand extends Command", &[]),
+        ),
+        // The application's own `Command` must not hide the dependency's.
+        (
+            "app/Models/Command.php",
+            class("class Command extends Model", &[]),
+        ),
+        (
+            "app/Routed.php",
+            class(
+                "class Routed",
+                &[method("#[Route('/a')]\n    public function show()")],
+            ),
+        ),
+        (
+            "resources/views/page.blade.php",
+            "<x-alert-box /> <livewire:user-profile />\n".to_string(),
+        ),
+        // Controls: parents that are installed and found nothing by themselves.
+        (
+            "vendor/acme/lib/src/JsonResource.php",
+            class("namespace Acme;\n\nclass JsonResource", &[]),
+        ),
+        (
+            "vendor/acme/lib/src/ServiceProvider.php",
+            class("namespace Acme;\n\nclass ServiceProvider", &[]),
+        ),
+        (
+            "app/OrderResource.php",
+            class(
+                "use Acme\\JsonResource;\n\nclass OrderResource extends JsonResource",
+                &[],
+            ),
+        ),
+        (
+            "app/MailProvider.php",
+            class(
+                "use Acme\\ServiceProvider;\n\nclass MailProvider extends ServiceProvider",
+                &[],
+            ),
+        ),
+    ]);
+    let dir = unused_repo("unused-found", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        ["class MailProvider", "class OrderResource"]
+    );
+}
+
+#[test]
+fn unused_leaves_alone_classes_in_a_folder_the_code_searches() {
+    let searched = [
+        "app/Values/Preferences/Theme.php",
+        "app/Ai/Tools/Play.php",
+        "app/Labels/Sheets/Avery.php",
+        "app/Adapters/Jamf/JamfAdapter.php",
+        "app/Importers/Csv.php",
+        "app/Filament/Resources/Orders.php",
+        "src/Widgets/Clock.php",
+        "app/Maps/RowMap.php",
+        "app/Http/Controllers/Auth/ResetPasswordController.php",
+    ];
+    let elsewhere = ["app/Other/Stray.php", "app/Logs/Keeper.php"];
+    let mut files: Vec<(&str, String)> = searched
+        .iter()
+        .chain(&elsewhere)
+        .map(|path| {
+            let name = path.rsplit('/').next().unwrap().trim_end_matches(".php");
+            (*path, class(&format!("class {name}"), &[]))
+        })
+        .collect();
+    files.extend([
+        (
+            "app/Values/load.php",
+            "<?php\n\nreturn glob(__DIR__ . '/Preferences/*.php');\n".to_string(),
+        ),
+        (
+            "app/Agents/tools.php",
+            "<?php\n\nreturn Finder::create()->files()->in(app_path('Ai/Tools'));\n".to_string(),
+        ),
+        (
+            "app/Labels/all.php",
+            "<?php\n\nreturn File::allFiles(__DIR__);\n".to_string(),
+        ),
+        (
+            "app/adapters.php",
+            "<?php\n\n$class = 'App\\\\Adapters\\\\'.$kind;\n".to_string(),
+        ),
+        (
+            "app/importers.php",
+            "<?php\n\n$class = \"App\\\\Importers\\\\{$kind}\";\n".to_string(),
+        ),
+        (
+            "app/panel.php",
+            "<?php\n\n$panel->discoverResources(in: app_path('Filament/Resources'));\n".to_string(),
+        ),
+        (
+            "src/Support/widgets.php",
+            "<?php\n\n$found = scandir(__DIR__.'/../Widgets');\n".to_string(),
+        ),
+        (
+            "app/maps.php",
+            "<?php\n\n$class = sprintf('App\\\\Maps\\%sMap', $type);\n".to_string(),
+        ),
+        ("routes/web.php", "<?php\n\nAuth::routes();\n".to_string()),
+        // Controls: a root namespace, a file and a log pattern say nothing about these folders.
+        (
+            "app/Other/boot.php",
+            "<?php\n\nrequire __DIR__.'/helpers.php';\n$class = 'App\\\\'.$name;\n$logs = glob(storage_path('logs/*.log'));\n"
+                .to_string(),
+        ),
+    ]);
+    let dir = unused_repo("unused-searched", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["class Keeper", "class Stray"]);
+}
+
+#[test]
 fn unused_needs_a_git_repository() {
     let dir = temp_dir("unused-no-git");
     write(&dir, "a.php", "<?php\n");
@@ -2853,4 +3531,574 @@ fn unused_needs_a_git_repository() {
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("git"));
+}
+
+#[test]
+fn unused_leaves_alone_families_nothing_names() {
+    // parent, children nothing names, children something names
+    let families = [
+        ("Handler", 5, 1),
+        ("Report", 4, 0),
+        ("Rule", 5, 2),
+        ("Probe", 5, 0),
+    ];
+    let mut files = Vec::new();
+    let mut named = String::new();
+    for (parent, unnamed, others) in families {
+        let link = if parent == "Probe" {
+            "implements"
+        } else {
+            "extends"
+        };
+        files.push((
+            format!("vendor/acme/lib/src/{parent}.php"),
+            class(&format!("namespace Acme;\n\nclass {parent}"), &[]),
+        ));
+        for at in 0..unnamed + others {
+            let name = format!("{parent}{at}");
+            files.push((
+                format!("app/{name}.php"),
+                class(
+                    &format!("use Acme\\{parent};\n\nclass {name} {link} {parent}"),
+                    &[],
+                ),
+            ));
+            if at >= unnamed {
+                named += &format!("{name}\n");
+            }
+        }
+    }
+    files.push(("classes.txt".to_string(), named));
+    let files: Vec<(&str, String)> = files
+        .iter()
+        .map(|(path, source)| (path.as_str(), source.clone()))
+        .collect();
+    let dir = unused_repo("unused-families", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    let mut listed = listed_unused(&output);
+    listed.sort();
+    let expected: Vec<String> = ["Report0", "Report1", "Report2", "Report3"]
+        .iter()
+        .chain(&["Rule0", "Rule1", "Rule2", "Rule3", "Rule4"])
+        .map(|name| format!("class {name}"))
+        .collect();
+    assert_eq!(listed, expected);
+}
+
+fn acme_base(parent: &str) -> (&'static str, String) {
+    (
+        "vendor/acme/lib/src/Base.php",
+        class(
+            &format!("namespace Acme;\n\nclass Base{parent}"),
+            &[public("render"), public("boot")],
+        ),
+    )
+}
+
+#[test]
+fn unused_lists_what_an_installed_parent_does_not_declare() {
+    let dir = unused_repo_of_methods(
+        "unused-vendor-declared",
+        &[
+            acme_base(""),
+            (
+                "app/Widget.php",
+                class(
+                    "use Acme\\Base;\n\nclass Widget extends Base",
+                    &[public("render"), public("helper")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Widget::helper"]);
+}
+
+#[test]
+fn unused_reads_dependencies_from_the_vendor_dir_composer_names() {
+    let (_, base) = acme_base("");
+    let dir = unused_repo_of_methods(
+        "unused-vendor-dir",
+        &[
+            (
+                "composer.json",
+                r#"{"config": {"vendor-dir": "./packages"}}"#.to_string(),
+            ),
+            ("packages/acme/lib/src/Base.php", base),
+            (
+                "app/Widget.php",
+                class(
+                    "use Acme\\Base;\n\nclass Widget extends Base",
+                    &[public("render"), public("helper")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Widget::helper"]);
+}
+
+#[test]
+fn unused_skips_everything_when_the_parent_is_not_installed() {
+    let dir = unused_repo_of_methods(
+        "unused-vendor-missing",
+        &[(
+            "app/Widget.php",
+            class(
+                "use Acme\\Base;\n\nclass Widget extends Base",
+                &[public("render"), public("helper")],
+            ),
+        )],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), Vec::<String>::new());
+}
+
+#[test]
+fn unused_skips_everything_when_a_grandparent_is_not_installed() {
+    let dir = unused_repo_of_methods(
+        "unused-vendor-grandparent",
+        &[
+            acme_base(" extends \\Elsewhere\\Root"),
+            (
+                "app/Widget.php",
+                class(
+                    "use Acme\\Base;\n\nclass Widget extends Base",
+                    &[public("helper")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), Vec::<String>::new());
+}
+
+fn calling_by_name(package: &str, namespace: &str, start: &str) -> (String, String) {
+    (
+        format!("vendor/{package}/src/Base.php"),
+        class(
+            &format!("namespace {namespace};\n\nclass Base"),
+            &[method(&format!(
+                "public function run($event)\n    {{\n        return $this->{{'{start}'.$event}}();\n    }}\n    public function noop()"
+            ))],
+        ),
+    )
+}
+
+#[test]
+fn unused_leaves_alone_a_name_an_installed_parents_package_builds() {
+    let (path, contents) = calling_by_name("acme/lib", "Acme", "fire");
+    let (other_path, other) = calling_by_name("other/pkg", "Other", "ping");
+    let dir = unused_repo_of_methods(
+        "unused-vendor-built",
+        &[
+            (&path, contents),
+            (&other_path, other),
+            (
+                "app/Widget.php",
+                class(
+                    "use Acme\\Base;\n\nclass Widget extends Base",
+                    &[
+                        public("fireSaved"),
+                        public("fireMissing"),
+                        public("pingSaved"),
+                        public("helper"),
+                    ],
+                ),
+            ),
+            ("docs/events.md", "Saved\n".to_string()),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        ["Widget::fireMissing", "Widget::pingSaved", "Widget::helper"]
+    );
+}
+
+#[test]
+fn unused_reads_a_parent_written_without_its_namespace_in_a_dependency() {
+    let dir = unused_repo_of_methods(
+        "unused-vendor-same-namespace",
+        &[
+            acme_base(" extends Root"),
+            (
+                "vendor/acme/lib/src/Root.php",
+                class("namespace Acme;\n\nclass Root", &[public("grow")]),
+            ),
+            (
+                "app/Widget.php",
+                class(
+                    "use Acme\\Base;\n\nclass Widget extends Base",
+                    &[public("grow"), public("helper")],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Widget::helper"]);
+}
+
+#[test]
+fn unused_leaves_alone_classes_whose_ancestor_somebody_looks_for() {
+    let dir = unused_repo(
+        "unused-registered",
+        &[
+            (
+                "vendor/acme/lib/src/Plugin.php",
+                class("namespace Acme;\n\ninterface Plugin", &[]),
+            ),
+            (
+                "vendor/acme/lib/src/Loader.php",
+                class(
+                    "namespace Acme;\n\nclass Loader",
+                    &[method(
+                        "public function load($container)\n    {\n        $container->registerForAutoconfiguration(Plugin::class);\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "app/Billing.php",
+                class("use Acme\\Plugin;\n\nclass Billing implements Plugin", &[]),
+            ),
+            ("app/Handler.php", class("interface Handler", &[])),
+            (
+                "app/Email.php",
+                class("class Email implements Handler", &[]),
+            ),
+            (
+                "app/Kernel.php",
+                class(
+                    "class Kernel",
+                    &[method(
+                        "public function boot($container, $e)\n    {\n        $container->registerForAutoconfiguration(Handler::class);\n        return is_subclass_of($e, \\Throwable::class);\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "app/run.php",
+                "<?php\n\n(new Kernel)->boot(1, 2);\n(new Kernel)->noop();\n$handler = Handler::class;\n".to_string(),
+            ),
+            ("app/Orphan.php", class("class Orphan", &[])),
+            ("app/Broken.php", class("class Broken extends \\Exception", &[])),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["class Broken", "class Orphan"]);
+}
+
+#[test]
+fn unused_leaves_alone_classes_built_on_a_parent_with_an_attribute() {
+    let dir = unused_repo(
+        "unused-attributed-parent",
+        &[
+            (
+                "app/Source.php",
+                "<?php\n\n#[AutoconfigureTag('app.source')]\ninterface Source\n{\n}\n".to_string(),
+            ),
+            ("app/Feed.php", class("class Feed implements Source", &[])),
+            ("app/Orphan.php", class("class Orphan", &[])),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["class Orphan"]);
+}
+
+#[test]
+fn unused_leaves_alone_a_name_an_installed_parent_asks_for_by_name() {
+    let dir = unused_repo_of_methods(
+        "unused-vendor-asked-for",
+        &[
+            (
+                "vendor/acme/lib/src/Base.php",
+                class(
+                    "namespace Acme;\n\nclass Base",
+                    &[method(
+                        "public function run()\n    {\n        if (method_exists($this, 'afterSave')) {\n            $this->afterSave();\n        }\n        return [$this, 'afterLoad'];\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "vendor/other/pkg/Other.php",
+                class(
+                    "namespace Other;\n\nclass Other",
+                    &[method(
+                        "public function run()\n    {\n        return is_callable([$this, 'afterOther']);\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "app/Widget.php",
+                class(
+                    "use Acme\\Base;\n\nclass Widget extends Base",
+                    &[
+                        public("afterSave"),
+                        public("afterLoad"),
+                        public("afterOther"),
+                        public("afterNothing"),
+                    ],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        ["Widget::afterOther", "Widget::afterNothing"]
+    );
+}
+
+#[test]
+fn unused_leaves_alone_a_class_an_installed_parents_package_names_by_its_ending() {
+    let dir = unused_repo(
+        "unused-vendor-ending",
+        &[
+            (
+                "vendor/acme/lib/src/Wrapper.php",
+                class(
+                    "namespace Acme;\n\nclass Wrapper",
+                    &[method(
+                        "public static function of($model)\n    {\n        return $model . 'Proxy';\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "vendor/other/pkg/Other.php",
+                class(
+                    "namespace Other;\n\nclass Other",
+                    &[method(
+                        "public static function of($model)\n    {\n        return $model . 'Probe';\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "app/OrderProxy.php",
+                class(
+                    "use Acme\\Wrapper;\n\nclass OrderProxy extends Wrapper",
+                    &[],
+                ),
+            ),
+            (
+                "app/RefundProxy.php",
+                class(
+                    "use Acme\\Wrapper;\n\nclass RefundProxy extends Wrapper",
+                    &[],
+                ),
+            ),
+            (
+                "app/OrderProbe.php",
+                class(
+                    "use Acme\\Wrapper;\n\nclass OrderProbe extends Wrapper",
+                    &[],
+                ),
+            ),
+            ("docs/models.md", "Order\n".to_string()),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        listed_unused(&output),
+        ["class OrderProbe", "class RefundProxy"]
+    );
+}
+
+#[test]
+fn unused_reads_the_method_an_event_in_config_names() {
+    let dir = unused_repo_of_methods(
+        "unused-event-config",
+        &[
+            (
+                "app/Listener.php",
+                class(
+                    "class Listener",
+                    &[
+                        public("onKernelControllerArguments"),
+                        public("onKernelNeverFired"),
+                    ],
+                ),
+            ),
+            (
+                "config/services.yaml",
+                "services:\n    App\\Listener:\n        tags:\n            - { name: kernel.event_listener, event: kernel.controller_arguments }\n"
+                    .to_string(),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Listener::onKernelNeverFired"]);
+}
+
+#[test]
+fn unused_leaves_alone_a_traits_methods_when_its_users_parents_are_not_installed() {
+    let dir = unused_repo_of_methods(
+        "unused-trait-unreadable",
+        &[
+            (
+                "app/Presenter.php",
+                class("trait Presenter", &[public("getRolesAttribute")]),
+            ),
+            (
+                "app/User.php",
+                class(
+                    "use Illuminate\\Database\\Eloquent\\Model;\n\nclass User extends Model",
+                    &["    use Presenter;\n".to_string()],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), Vec::<String>::new());
+}
+
+#[test]
+fn unused_reads_a_trait_private_method_the_installed_trait_calls() {
+    let dir = unused_repo_of_methods(
+        "unused-vendor-trait-private",
+        &[
+            (
+                "vendor/acme/lib/src/Boots.php",
+                class(
+                    "namespace Acme;\n\ntrait Boots",
+                    &[method(
+                        "private function allowed()\n    {\n        return 1;\n    }\n    public function check()\n    {\n        return $this->allowed();\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "app/Kernel.php",
+                class(
+                    "use Acme\\Boots;\n\nclass Kernel",
+                    &[
+                        "    use Boots;\n".to_string(),
+                        method("private function allowed()"),
+                        method("private function forgotten()"),
+                    ],
+                ),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Kernel::forgotten"]);
+}
+
+#[test]
+fn unused_leaves_alone_a_method_whose_docblock_names_an_annotation() {
+    let dir = unused_repo_of_methods(
+        "unused-annotated-method",
+        &[(
+            "app/Meta.php",
+            class(
+                "class Meta",
+                &[
+                    method(
+                        "/**\n     * @ORM\\PrePersist\n     */\n    public function serialise()",
+                    ),
+                    method("/**\n     * @return string\n     */\n    public function plain()"),
+                ],
+            ),
+        )],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Meta::plain"]);
+}
+
+#[test]
+fn unused_reads_a_lowercase_name_built_from_a_start() {
+    let dir = unused_repo_of_methods(
+        "unused-lowercase-action",
+        &[
+            (
+                "vendor/acme/lib/src/Controller.php",
+                class(
+                    "namespace Acme;\n\nclass Controller",
+                    &[method(
+                        "public function run($id)\n    {\n        return method_exists($this, 'action'.$id);\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "app/Optin.php",
+                class(
+                    "use Acme\\Controller;\n\nclass Optin extends Controller",
+                    &[public("actionaddtokens"), public("actionnever")],
+                ),
+            ),
+            ("docs/urls.md", "optin/addtokens\n".to_string()),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Optin::actionnever"]);
+}
+
+#[test]
+fn unused_reads_a_function_named_by_a_built_ending() {
+    let dir = unused_repo(
+        "unused-function-ending",
+        &[
+            (
+                "plugins/piwik.php",
+                "<?php\n\nfunction piwik_init($conf)\n{\n    return 1;\n}\n\nfunction piwik_helper($conf)\n{\n    return 2;\n}\n"
+                    .to_string(),
+            ),
+            (
+                "app/Plugins.php",
+                class(
+                    "class Plugins",
+                    &[method(
+                        "public function load($name, $conf)\n    {\n        $init = $name . '_init';\n        return function_exists($init) ? $init($conf) : null;\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            ("app/run.php", "<?php\n\n(new Plugins)->load('piwik', 1);\n(new Plugins)->noop();\n".to_string()),
+            ("config/plugins.txt", "piwik\n".to_string()),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["piwik_helper"]);
+}
+
+#[test]
+fn unused_leaves_alone_a_getter_a_template_reads_as_a_property() {
+    let dir = unused_repo_of_methods(
+        "unused-template-property",
+        &[
+            (
+                "src/Cart.php",
+                class(
+                    "class Cart",
+                    &[
+                        public("getItemCount"),
+                        public("isEmpty"),
+                        public("hasCoupon"),
+                        public("getSecret"),
+                    ],
+                ),
+            ),
+            (
+                "templates/cart.html.twig",
+                "{{ cart.itemCount }} {% if cart.empty %}{{ cart.hasCoupon }}{% endif %}"
+                    .to_string(),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Cart::getSecret"]);
 }

@@ -109,12 +109,14 @@ fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
         .iter()
         .map(|language| language.dependencies)
         .collect();
+    let installed = language::composer_folder(root);
     let walk = WalkBuilder::new(root)
         .require_git(false)
         .filter_entry(move |entry| {
             let name = entry.file_name().to_string_lossy().to_lowercase();
             let skipped = SKIPPED_DIRECTORIES.contains(&name.as_str())
-                || dependencies.contains(&name.as_str());
+                || dependencies.contains(&name.as_str())
+                || entry.path().components().eq(installed.components());
             entry.depth() == 0 || !skipped
         })
         .build();

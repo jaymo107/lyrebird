@@ -1,7 +1,8 @@
-//! `unused`: functions and methods whose name is written nowhere else in the repository.
+//! `unused`: classes, functions and methods whose name is written nowhere else in the repository.
 
-use crate::language::{self, Declarations, Declared, DeclaredClass, Language};
+use crate::language::{self, Declarations, Declared, DeclaredClass, Language, Vendor};
 use crate::{changed::git, discover, in_parallel, read, unit};
+use ignore::WalkBuilder;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -38,8 +39,14 @@ struct Candidate {
 struct Declaring {
     candidates: Vec<Candidate>,
     classes: Vec<DeclaredClass>,
+    /// Where each class is, as a path from the folder asked about and from the repository.
+    class_paths: Vec<(String, String)>,
+    searched: HashSet<String>,
     strings: HashSet<String>,
     prefixes: HashSet<String>,
+    registered: HashSet<String>,
+    /// Built endings from files that call by a built name.
+    endings: HashSet<String>,
 }
 
 pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
@@ -49,17 +56,47 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
         .canonicalize()
         .map_err(|error| format!("cannot read {}: {error}", top.display()))?;
     let declaring = declarations(languages, root, &top);
-    let mentions = mentions(languages, &top, &declaring.candidates)?;
+    let mut vendor = dependencies(languages, &top);
+    vendor.register(declaring.registered.iter().cloned());
+    let mentions = mentions(languages, &top, &declaring, &vendor)?;
     let mut by_name: HashMap<&str, Vec<&DeclaredClass>> = HashMap::new();
     for class in &declaring.classes {
         by_name.entry(&class.name).or_default().push(class);
     }
     let strings: HashSet<String> = declaring.strings.iter().map(|word| key(word)).collect();
+    let by_convention = found_by_convention(&declaring.classes, &mentions);
+    let below = outside_parents(&declaring.classes, &by_name);
+    let written = |stem: &str| mentions.contains_key(&key(stem));
+    let dead: HashSet<usize> = (0..declaring.classes.len())
+        .filter(|&at| {
+            let class = &declaring.classes[at];
+            class.listable.is_some()
+                && mentions.get(&key(&class.name)) == Some(&1)
+                && !under_any(&declaring.class_paths[at].1, &declaring.searched)
+                && ancestors(class, &by_name)
+                    .1
+                    .iter()
+                    .all(|name| vendor.knows(name))
+                && !family(class).any(|parent| by_convention.contains(parent))
+                && !looked_for(class, &by_name, &vendor)
+                && !vendor.builds(above(class, &by_name), &class.name, true, written)
+                && !ancestors(class, &by_name)
+                    .0
+                    .iter()
+                    .skip(1)
+                    .any(|above| above.attributed)
+        })
+        .collect();
     let mut items: Vec<Unused> = declaring
         .candidates
         .iter()
+        // A dead class is one item, methods and all.
+        .filter(|candidate| candidate.class.is_none_or(|class| !dead.contains(&class)))
         .filter(|candidate| mentions.get(&key(&candidate.function.name)) == Some(&1))
         .filter(|candidate| !built_with_a_prefix(&candidate.function.name, &declaring.prefixes))
+        .filter(|candidate| {
+            !built_with_an_ending(&candidate.function.name, &declaring.endings, written)
+        })
         .filter(|candidate| {
             candidate.class.is_none_or(|class| {
                 !may_be_called(
@@ -67,11 +104,14 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
                     &declaring.classes[class],
                     &by_name,
                     &strings,
+                    &below,
+                    (&vendor, &mentions),
                 )
             })
         })
         .map(|candidate| item(candidate, &declaring.classes))
         .collect();
+    items.extend(dead.iter().filter_map(|&at| class_item(&declaring, at)));
     items.sort_by(|a, b| {
         let size = |item: &Unused| item.end - item.start;
         size(b)
@@ -99,6 +139,84 @@ fn item(candidate: &Candidate, classes: &[DeclaredClass]) -> Unused {
     }
 }
 
+fn class_item(declaring: &Declaring, at: usize) -> Option<Unused> {
+    let class = &declaring.classes[at];
+    let (kind, lines) = class.listable?;
+    let (path, repo_path) = &declaring.class_paths[at];
+    Some(Unused {
+        path: path.clone(),
+        name: format!("{kind} {}", class.name),
+        start: lines.0,
+        end: lines.1,
+        outside: language::may_be_called_from_outside(repo_path),
+    })
+}
+
+/// What this class builds on, by full name: the app's own and the installed ones.
+fn above<'a>(
+    class: &'a DeclaredClass,
+    by_name: &HashMap<&str, Vec<&'a DeclaredClass>>,
+) -> Vec<&'a str> {
+    let (family, outside) = ancestors(class, by_name);
+    family
+        .iter()
+        .flat_map(|class| class.qualified.iter().map(String::as_str))
+        .chain(outside)
+        .collect()
+}
+
+/// Whether something looks for the subclasses of what this class builds on, without naming it.
+fn looked_for(
+    class: &DeclaredClass,
+    by_name: &HashMap<&str, Vec<&DeclaredClass>>,
+    vendor: &Vendor,
+) -> bool {
+    let declared = |name: &str| {
+        by_name
+            .get(name.rsplit('\\').next().unwrap_or(name))
+            .is_some_and(|found| found.iter().any(|found| found.full_name == name))
+    };
+    vendor.registers(above(class, by_name), declared)
+}
+
+fn family(class: &DeclaredClass) -> impl Iterator<Item = &str> {
+    class
+        .extends
+        .iter()
+        .chain(&class.contracts)
+        .map(String::as_str)
+}
+
+/// Parents whose children are nearly all never named: something finds them without naming them.
+fn found_by_convention<'a>(
+    classes: &'a [DeclaredClass],
+    mentions: &HashMap<String, usize>,
+) -> HashSet<&'a str> {
+    // (never named, all)
+    let mut families: HashMap<&str, (usize, usize)> = HashMap::new();
+    for class in classes.iter().filter(|class| !class.name.is_empty()) {
+        let unnamed = mentions.get(&key(&class.name)) == Some(&1);
+        for parent in family(class) {
+            let counts = families.entry(parent).or_default();
+            counts.0 += usize::from(unnamed);
+            counts.1 += 1;
+        }
+    }
+    families
+        .into_iter()
+        .filter(|&(_, (unnamed, all))| unnamed >= 5 && unnamed * 5 >= all * 4)
+        .map(|(parent, _)| parent)
+        .collect()
+}
+
+fn under_any(path: &str, folders: &HashSet<String>) -> bool {
+    let own = path.rsplit_once('/').map_or("", |split| split.0);
+    let own = format!("/{}/", own.to_lowercase());
+    folders
+        .iter()
+        .any(|folder| own.contains(&format!("/{folder}/")))
+}
+
 fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
     let paths = discover(root, languages);
     let relative = |path: &Path, base: &Path| {
@@ -117,9 +235,20 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
     let mut all = Declaring::default();
     for (path, repo_path, declared) in found.into_iter().flatten() {
         let first = all.classes.len();
+        all.class_paths.extend(
+            declared
+                .classes
+                .iter()
+                .map(|_| (path.clone(), repo_path.clone())),
+        );
         all.classes.extend(declared.classes);
+        all.searched.extend(declared.searched);
         all.strings.extend(declared.strings);
         all.prefixes.extend(declared.prefixes);
+        all.registered.extend(declared.registered);
+        if declared.dynamic {
+            all.endings.extend(declared.endings);
+        }
         all.candidates
             .extend(declared.functions.into_iter().map(|function| Candidate {
                 path: path.clone(),
@@ -161,11 +290,13 @@ fn text_files(languages: &[Language], top: &Path) -> Result<Vec<String>, String>
             "--exclude-standard",
         ],
     )?;
+    let installed = language::composer_folder(top);
+    let installed = installed.strip_prefix(top).unwrap_or(&installed);
     let dependency = |name: &str| {
         languages.iter().any(|language| {
             name.strip_prefix(language.dependencies)
                 .is_some_and(|rest| rest.starts_with('/'))
-        })
+        }) || Path::new(name).starts_with(installed)
     };
     let mut files: Vec<String> = listed
         .split(|byte| *byte == 0)
@@ -177,18 +308,95 @@ fn text_files(languages: &[Language], top: &Path) -> Result<Vec<String>, String>
     Ok(files)
 }
 
-/// How often each candidate's name is written in any text file, comments aside.
+/// What the installed dependencies declare. Without them nothing is known about what builds on them.
+fn dependencies(languages: &[Language], top: &Path) -> Vendor {
+    let mut paths = Vec::new();
+    let folder = |language: &Language| match language.dependencies {
+        "vendor" => language::composer_folder(top),
+        other => top.join(other),
+    };
+    for language in languages
+        .iter()
+        .filter(|language| language.declarations.is_some())
+    {
+        let walk = WalkBuilder::new(folder(language))
+            .standard_filters(false)
+            .filter_entry(|entry| {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                entry.depth() == 0 || !crate::SKIPPED_DIRECTORIES.contains(&name.as_str())
+            })
+            .build();
+        paths.extend(
+            walk.filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+                // Larger files are data, such as a language detector's tables.
+                .filter(|entry| {
+                    entry
+                        .metadata()
+                        .is_ok_and(|meta| meta.len() <= PARSED_UP_TO as u64)
+                })
+                .map(ignore::DirEntry::into_path)
+                .filter(|path| {
+                    language::for_path(languages, path).any(|found| found.declarations.is_some())
+                }),
+        );
+    }
+    paths.sort();
+    let found: Vec<Option<(String, Declarations)>> = in_parallel(&paths, |_, path| {
+        let language =
+            language::for_path(languages, path).find(|language| language.declarations.is_some())?;
+        let declared = unit::declarations(language, &path.to_string_lossy(), &read(path))?;
+        let inside = path.strip_prefix(folder(language)).ok()?;
+        let package: Vec<_> = inside
+            .iter()
+            .take(2)
+            .map(|part| part.to_string_lossy())
+            .collect();
+        Some((package.join("/"), declared))
+    });
+    let mut vendor = Vendor::default();
+    for (package, declared) in found.into_iter().flatten() {
+        vendor.add(&package, declared);
+    }
+    vendor.resolve();
+    vendor
+}
+
+/// How often each candidate's and class's name is written in any text file, comments aside.
 fn mentions(
     languages: &[Language],
     top: &Path,
-    candidates: &[Candidate],
+    declaring: &Declaring,
+    vendor: &Vendor,
 ) -> Result<HashMap<String, usize>, String> {
     let files = text_files(languages, top)?;
-    let wanted: HashSet<String> = candidates
+    let classes = declaring.classes.iter().map(|class| &class.name);
+    let methods = declaring
+        .candidates
         .iter()
-        .map(|candidate| key(&candidate.function.name))
+        .map(|candidate| (&candidate.function.name, false));
+    let names: Vec<(&String, bool)> = methods.chain(classes.map(|name| (name, true))).collect();
+    let stems = names.iter().flat_map(|&(name, class)| {
+        let built = declaring
+            .endings
+            .iter()
+            .filter_map(|ending| without_ending(name, ending));
+        vendor.stems(name, class).chain(built)
+    });
+    let wanted: HashSet<String> = names
+        .iter()
+        .map(|(name, _)| key(name))
+        .chain(stems.map(key))
         .collect();
-    let counted = in_parallel(&files, |_, name| count(languages, &top.join(name), &wanted));
+    let mut accessors: HashMap<String, Vec<String>> = HashMap::new();
+    for (name, class) in &names {
+        if let Some(property) = property_of(name).filter(|_| !class) {
+            accessors.entry(key(property)).or_default().push(key(name));
+        }
+    }
+    let counted = in_parallel(&files, |_, name| {
+        count(languages, &top.join(name), &wanted, &accessors)
+    });
     let mut total: HashMap<String, usize> = HashMap::new();
     for (name, count) in counted.into_iter().flatten() {
         *total.entry(name.to_string()).or_default() += count;
@@ -200,6 +408,7 @@ fn count<'a>(
     languages: &[Language],
     path: &Path,
     wanted: &'a HashSet<String>,
+    accessors: &HashMap<String, Vec<String>>,
 ) -> HashMap<&'a str, usize> {
     let mut counts = HashMap::new();
     if !path.is_file() {
@@ -215,13 +424,42 @@ fn count<'a>(
         }
     }
     let mut spelling = String::new();
-    for word in unit::words(&String::from_utf8_lossy(&source)) {
+    let text = String::from_utf8_lossy(&source);
+    let is_template = path
+        .extension()
+        .is_some_and(|extension| extension == "twig");
+    for name in language::named_in_config(&path.to_string_lossy(), &text) {
+        write_key(&name, &mut spelling);
+        if let Some(wanted) = wanted.get(&spelling) {
+            *counts.entry(wanted.as_str()).or_default() += 1;
+        }
+    }
+    for word in unit::words(&text) {
         let word = word.trim_matches('-');
         let parts = word.contains('-').then(|| word.split('-'));
-        for spelled in std::iter::once(word).chain(parts.into_iter().flatten()) {
+        // `<x-alert-box>` is the Blade component `AlertBox`.
+        let component = word.strip_prefix("x-");
+        for spelled in std::iter::once(word)
+            .chain(component)
+            .chain(parts.into_iter().flatten())
+        {
             write_key(spelled, &mut spelling);
             if let Some(wanted) = wanted.get(&spelling) {
                 *counts.entry(wanted.as_str()).or_default() += 1;
+            }
+        }
+    }
+    if is_template {
+        // `cart.itemCount` in a template calls `getItemCount`.
+        for segment in text.split('.').skip(1) {
+            let end = segment
+                .find(|c: char| !c.is_alphanumeric() && c != '_')
+                .unwrap_or(segment.len());
+            write_key(&segment[..end], &mut spelling);
+            for method in accessors.get(&spelling).into_iter().flatten() {
+                if let Some(method) = wanted.get(method) {
+                    *counts.entry(method.as_str()).or_default() += 1;
+                }
             }
         }
     }
@@ -234,58 +472,106 @@ fn may_be_called(
     class: &DeclaredClass,
     by_name: &HashMap<&str, Vec<&DeclaredClass>>,
     strings: &HashSet<String>,
+    below: &HashMap<&str, HashSet<&str>>,
+    (vendor, mentions): (&Vendor, &HashMap<String, usize>),
 ) -> bool {
-    // A dependency calls the methods of its own subclasses without this repository naming them.
-    let subclass = class
-        .extends
-        .iter()
-        .any(|parent| is_outside(parent, class, by_name));
-    if subclass && !method.private {
+    let hooks = below.get(class.name.as_str());
+    let types = || hooks.into_iter().flatten().copied();
+    let written = |stem: &str| mentions.contains_key(&key(stem));
+    // `mountSendsMail` in `trait SendsMail`: a hook with the trait's own name on the end.
+    let hook = class
+        .is_trait
+        .then(|| method.name.strip_suffix(class.name.as_str()))
+        .flatten()
+        .filter(|hook| !hook.is_empty());
+    let named = vendor.asks_for(types(), &method.name)
+        || hook.is_some_and(|hook| vendor.asks_for(types(), hook))
+        || vendor.builds(types(), &method.name, false, written);
+    if vendor.calls(types(), &method.name) || named && !method.private {
         return true;
     }
     let (family, outside) = ancestors(class, by_name);
+    // The installed dependencies say what is called. Anybody else may call anything.
+    let unknown = outside.iter().any(|name| !vendor.knows(name));
+    // What a trait's users are built on says who calls the trait's methods.
+    let users_unknown = class.is_trait && types().any(|name| !vendor.knows(name));
+    // A dependency calls the methods of its own subclasses without this repository naming them.
+    let parents = || class.parents.iter().zip(&class.qualified);
+    let subclass = parents().any(|(parent, full)| {
+        class.extends.contains(parent) && is_outside(parent, full, class, by_name)
+    });
     let accessor = method.accesses.as_ref().is_some_and(|property| {
         family
             .iter()
             .any(|class| class.properties.contains(property))
     });
-    let contract = class.contracts.iter().any(|name| {
-        is_outside(name, class, by_name)
-            || by_name
-                .get(name.as_str())
-                .is_some_and(|found| found.iter().any(|found| ancestors(found, by_name).1))
-    });
-    accessor
-        || contract
+    let contract = parents()
+        .filter(|(name, _)| class.contracts.contains(name))
+        .any(|(name, full)| {
+            is_outside(name, full, class, by_name)
+                || by_name.get(name.as_str()).is_some_and(|found| {
+                    found
+                        .iter()
+                        .any(|found| !ancestors(found, by_name).1.is_empty())
+                })
+        });
+    let outside = !outside.is_empty();
+    users_unknown && !method.private
+        || unknown && (subclass && !method.private || contract || outside && method.protected)
+        || accessor
         || outside
-            && (method.protected || method.outside_hook || built_from_string(&method.name, strings))
+            && (built_from_string(&method.name, strings)
+                || built_around_a_string(&method.name, strings))
 }
 
-/// Whether the repository has no `name` for `class` to extend, implement or use.
+/// For each class and trait, the parents from outside the repository of everything that is one: a
+/// trait's or a base class's hooks depend on what the classes built on it come from.
+fn outside_parents<'a>(
+    classes: &'a [DeclaredClass],
+    by_name: &HashMap<&str, Vec<&'a DeclaredClass>>,
+) -> HashMap<&'a str, HashSet<&'a str>> {
+    let mut below: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for class in classes {
+        let (family, outside) = ancestors(class, by_name);
+        for member in family {
+            below.entry(&member.name).or_default().extend(&outside);
+        }
+    }
+    below
+}
+
+/// Whether the repository declares nothing that `class` could mean by `name`, or `full` with its
+/// namespace.
 fn is_outside(
     name: &str,
+    full: &str,
     class: &DeclaredClass,
     by_name: &HashMap<&str, Vec<&DeclaredClass>>,
 ) -> bool {
+    let found = by_name.get(name);
+    // A namespace says which type is meant: the app may have a `Command` of its own beside Laravel's.
+    if full.contains('\\') {
+        return !found.is_some_and(|found| found.iter().any(|found| found.full_name == full));
+    }
     // A class extending the only one of its own name is extending somebody else's.
-    by_name
-        .get(name)
-        .is_none_or(|found| name == class.name && found.len() == 1)
+    found.is_none_or(|found| name == class.name && found.len() == 1)
 }
 
-/// The class and what it extends, implements and uses, and whether any of that is not declared here.
+/// The class and what it extends, implements and uses, and the full names of those not declared here.
 fn ancestors<'a>(
     class: &'a DeclaredClass,
     by_name: &HashMap<&str, Vec<&'a DeclaredClass>>,
-) -> (Vec<&'a DeclaredClass>, bool) {
+) -> (Vec<&'a DeclaredClass>, Vec<&'a str>) {
     let mut seen = HashSet::new();
     let mut family = vec![class];
-    let mut outside = false;
+    let mut outside = Vec::new();
     let mut next = 0;
     while let Some(&class) = family.get(next) {
         next += 1;
-        for parent in &class.parents {
-            outside |= is_outside(parent, class, by_name);
+        for (parent, full) in class.parents.iter().zip(&class.qualified) {
+            if is_outside(parent, full, class, by_name) {
+                outside.push(full.as_str());
+            }
             if seen.insert(parent) {
                 family.extend(by_name.get(parent.as_str()).into_iter().flatten());
             }
@@ -294,11 +580,44 @@ fn ancestors<'a>(
     (family, outside)
 }
 
+/// `ItemCount` in `getItemCount`: the property a template reads by writing `item.itemCount`.
+fn property_of(name: &str) -> Option<&str> {
+    ["get", "is", "has"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .filter(|rest| rest.starts_with(char::is_uppercase))
+}
+
+/// What `name` is without `ending`, however PHP spells it.
+fn without_ending<'a>(name: &'a str, ending: &str) -> Option<&'a str> {
+    let at = name.len().checked_sub(ending.len()).filter(|&at| at > 0)?;
+    (ending.len() >= 4 && name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(ending))
+        .then(|| &name[..at])
+}
+
+fn built_with_an_ending(
+    name: &str,
+    endings: &HashSet<String>,
+    written: impl Fn(&str) -> bool,
+) -> bool {
+    endings
+        .iter()
+        .filter_map(|ending| without_ending(name, ending))
+        .any(written)
+}
+
 fn built_with_a_prefix(name: &str, prefixes: &HashSet<String>) -> bool {
-    prefixes.iter().any(|prefix| {
-        name.strip_prefix(prefix.as_str())
-            .is_some_and(|rest| prefix.ends_with('_') || rest.starts_with(char::is_uppercase))
-    })
+    prefixes
+        .iter()
+        .any(|prefix| language::stem(name, prefix).is_some())
+}
+
+/// Backpack makes `getSMSForm` out of an operation called `'SMS'`, however short.
+fn built_around_a_string(name: &str, strings: &HashSet<String>) -> bool {
+    name.strip_prefix("get")
+        .or_else(|| name.strip_prefix("post"))
+        .and_then(|rest| rest.strip_suffix("Form"))
+        .is_some_and(|word| strings.contains(&key(word)))
 }
 
 /// `'export'` next to `exportCsv`: something may put the rest of the name on at run time.
