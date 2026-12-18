@@ -255,3 +255,13 @@ pub fn folder(top: &std::path::Path) -> std::path::PathBuf {
         .and_then(|json| json["config"]["vendor-dir"].as_str().map(str::to_owned))
         .map_or_else(|| top.join("vendor"), |dir| top.join(dir))
 }
+
+/// Whether a `composer.json` in this folder or its parent names this folder as `config.vendor-dir`.
+pub fn is_vendor_dir(dir: &std::path::Path) -> bool {
+    [Some(dir), dir.parent()]
+        .into_iter()
+        .flatten()
+        .any(|owner| {
+            owner.join("composer.json").is_file() && folder(owner).components().eq(dir.components())
+        })
+}

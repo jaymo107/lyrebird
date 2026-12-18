@@ -116,7 +116,9 @@ fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
             let name = entry.file_name().to_string_lossy().to_lowercase();
             let skipped = SKIPPED_DIRECTORIES.contains(&name.as_str())
                 || dependencies.contains(&name.as_str())
-                || entry.path().components().eq(installed.components());
+                || entry.path().components().eq(installed.components())
+                || entry.file_type().is_some_and(|kind| kind.is_dir())
+                    && language::is_vendor_dir(entry.path());
             entry.depth() == 0 || !skipped
         })
         .build();

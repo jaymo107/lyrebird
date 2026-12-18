@@ -142,6 +142,29 @@ Both wrong are yaffa's password controllers, which `Auth::routes()` from laravel
 
 The method skip for dependency subclasses still has the short-name problem.
 
+## Copied-in code
+
+Many identical "copies" are code nobody here wrote. Measured on eight public projects (BookStack, Koel, Snipe-IT, Firefly III, Monica, Pixelfed, Laravel framework `src`, Nextcloud `apps`), reading every group in the default report. Junk was 15 of Firefly III's 21 groups (Leaflet), 1 of 1 on Nextcloud (Composer's `ClassLoader` ×34, which filled the whole budget), 1 on Pixelfed, 1 on Koel (a committed build) and none on Monica, Snipe-IT and the framework. BookStack's 5 Lexical groups are an edited fork and are left in. In `--all` there were 152 junk groups on Nextcloud (146 of them `l10n/*.js` translations), 69 on Firefly III, 39 on Pixelfed.
+
+Signals tried, scored by dropping the flagged files from the saved groups, and by hand over every flagged folder:
+
+| Signal | Junk groups removed (default, `--all`) | Real groups hidden |
+|---|---|---|
+| Nested `composer.json` `vendor-dir` | 1, 5 | 0 |
+| Release banner (`/*!`, `@preserve`, `@license` and `1.2.3`), JS and TS | 16, 69 | 0 |
+| Locale file in `l10n`, `i18n`, `locales`, `lang`, `translations` | 0, 146 | 0 |
+| `.gitattributes` `linguist-vendored` | 1, 15 | 35 (Monica and Pixelfed mark their own `*.js`) |
+| Licence file beside a manifest | 1, 4 | 632 (every `Illuminate/*` has both) |
+| `@license` or `@copyright` tag | 1, 39 | 46 (Nextcloud's own headers) |
+| Banner without a version | 16, 67 | 31 (Nextcloud writes `/*!` for its own SPDX header) |
+| Folders `public`, `dist`, `build` | 15, 69 | 49 (Firefly III's own `public/v1/js`) |
+| "Generated" header | 0, 3 | 0 |
+| Linter ignore files | not usable: Firefly III's `.prettierignore` lists its own code |  |
+
+The first three are built. Left alone: Lexical in BookStack, and the twitter-text port in Pixelfed (`app/Util/Lexer`, 16 of Pixelfed's 66 `unused` items), which only the `@license` tag finds. Not measured: "same file under `vendor/` or `node_modules/`", because none of the projects has them installed.
+
+After the change the default report drops from 21 to 10 groups on Firefly III, and Nextcloud's changes from one group to twelve, all in `apps/*/lib`. Group lists and order are otherwise the same on the tuned and held-back projects. Loose groups that shared code with the removed copies may gain or lose a member as rarity shifts (one Firefly III group went from 20 to 23 members), and `removable` changes by one line in about 50 groups.
+
 ## What the prototype taught
 
 1. **Near matching: overlapping token runs, not hashed subtrees.** Size-weighted subtree hashes found zero near matches in every app tried, because one edit changes every ancestor's hash. Runs of 5 tokens work.
