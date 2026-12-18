@@ -23,6 +23,9 @@ pub struct Report {
     pub groups: Vec<Group>,
 }
 
+// Smaller unlisted copies bring back hundreds of tiny repeats (measured on public projects).
+const NEW_COPY_LINES: usize = 20;
+
 pub fn rank(groups: &mut [Group]) {
     groups.sort_by(|a, b| {
         let weaker = |g: &Group| g.tier == Tier::Related;
@@ -79,10 +82,21 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
     let mut kept = 0;
     groups.retain(|group| {
         let mut lines: HashSet<(usize, usize)> = HashSet::new();
+        let mut new_lines = 0;
         for member in &group.members {
             let next = files.len();
             let file = *files.entry(member.path.clone()).or_insert(next);
-            lines.extend((member.start..=member.end).map(|line| (file, line)));
+            let own: Vec<(usize, usize)> = (member.start..=member.end)
+                .map(|line| (file, line))
+                .collect();
+            let listed = own
+                .iter()
+                .filter(|line| listed_in.contains_key(line))
+                .count();
+            if listed * 2 <= own.len() {
+                new_lines = new_lines.max(own.len() - listed);
+            }
+            lines.extend(own);
         }
         let mut shared: HashMap<usize, usize> = HashMap::new();
         for earlier in lines
@@ -92,7 +106,7 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
         {
             *shared.entry(*earlier).or_default() += 1;
         }
-        if shared.values().any(|count| count * 2 > lines.len()) {
+        if new_lines < NEW_COPY_LINES && shared.values().any(|count| count * 2 > lines.len()) {
             return false;
         }
         for line in lines {
