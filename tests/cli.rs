@@ -243,7 +243,7 @@ fn groups_do_not_mostly_repeat_one_earlier_group() {
 }
 
 #[test]
-fn header_counts_only_listed_groups() {
+fn header_never_exceeds_the_sum_of_the_groups() {
     let report = scan_json(&[]);
     let removable: u64 = report["groups"]
         .as_array()
@@ -252,14 +252,87 @@ fn header_counts_only_listed_groups() {
         .map(|group| group["removable"].as_u64().unwrap())
         .sum();
     let header = text(&run(&["scan", FIXTURES, "--all"]));
+    let total: u64 = header
+        .split("~")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("{header}"));
+    assert!(total <= removable, "{header}");
+}
+
+#[test]
+fn totals_count_each_line_once() {
+    let filter = "        foreach ($request->input('filters', []) as $field => $value) {\n            if (in_array($field, self::FILTERABLE, true)) {\n                $query->where($field, $value);\n            }\n        }\n        $sort = $request->input('sort', 'created_at');\n        $direction = $request->input('direction', 'desc');\n        $query->orderBy($sort, $direction);\n";
+    let dir = temp_dir("count-once");
+    write(&dir, "A.php", &listing("A"));
+    write(&dir, "B.php", &listing("B"));
+    for (class, before) in [
+        (
+            "C",
+            "$rows = Row::all();\n$rows->prune();\n$rows->touch();\n",
+        ),
+        (
+            "D",
+            "$audit = Audit::open($id);\n$audit->seal();\n$audit->save();\n",
+        ),
+    ] {
+        let body = format!("{before}{filter}        return $query->get();\n");
+        write(
+            &dir,
+            &format!("{class}.php"),
+            &format!(
+                "<?php\n\nclass {class}\n{{\n    public function show($request, $query)\n    {{\n{body}    }}\n}}\n"
+            ),
+        );
+    }
+    let report: Value = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    let removable: Vec<_> = report["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| {
+            (
+                group["kind"].as_str().unwrap(),
+                group["removable"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        removable,
+        [("statements", 16), ("functions", 10)],
+        "{report}"
+    );
+
+    let header = |args: &[&str]| text(&run_in(args, &dir));
+    let full = header(&["scan", "--all"]);
     assert!(
-        header
-            .lines()
+        full.lines()
             .next()
             .unwrap()
-            .contains(&format!("~{removable} removable lines")),
-        "{header}"
+            .contains("2 groups, ~22 removable lines"),
+        "{full}"
     );
+
+    let cut = full.find("[2]").unwrap() + 260;
+    let omitted = header(&["scan", "--budget", &cut.to_string()]);
+    assert!(
+        omitted.contains("# omitted 1 groups (~6 removable lines)"),
+        "{omitted}"
+    );
+
+    let saved = dir.join("report.json");
+    std::fs::write(&saved, run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    let compared = text(&run(&[
+        "compare",
+        saved.to_str().unwrap(),
+        saved.to_str().unwrap(),
+    ]));
+    assert!(
+        compared.contains("removable lines 22 -> 22 (+0)"),
+        "{compared}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

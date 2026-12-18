@@ -34,6 +34,31 @@ pub fn rank(groups: &mut [Group]) {
     });
 }
 
+/// What each group is worth when a line already counted for an earlier group counts again for nobody.
+pub fn credited(groups: &[Group]) -> Vec<f64> {
+    let mut claimed: HashSet<(&str, usize)> = HashSet::new();
+    groups
+        .iter()
+        .map(|group| {
+            if group.removable == 0 {
+                return 0.0;
+            }
+            let lines: HashSet<(&str, usize)> = group
+                .members
+                .iter()
+                .flat_map(|m| (m.start..=m.end).map(|line| (m.path.as_str(), line)))
+                .collect();
+            let unclaimed = lines.iter().filter(|line| !claimed.contains(*line)).count();
+            claimed.extend(lines.iter());
+            group.removable as f64 * unclaimed as f64 / lines.len() as f64
+        })
+        .collect()
+}
+
+fn lines_saved(credits: impl Iterator<Item = f64>) -> usize {
+    credits.sum::<f64>().round() as usize
+}
+
 pub fn drop_repeated(groups: &mut Vec<Group>) {
     let mut files: HashMap<String, usize> = HashMap::new();
     let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
@@ -189,23 +214,24 @@ pub fn text(
     budget: Option<usize>,
     more: Option<(Tier, usize)>,
 ) -> String {
-    let removable: usize = report.groups.iter().map(|group| group.removable).sum();
+    let credits = credited(&report.groups);
+    let removable = lines_saved(credits.iter().copied());
     let mut out = format!(
         "# lyrebird {VERSION} scan {}: {} functions, {} groups, ~{removable} removable lines\n",
         report.root,
         report.functions,
         report.groups.len()
     );
-    let mut left: Vec<usize> = Vec::new();
+    let mut left: Vec<f64> = Vec::new();
     let mut saving_nothing = 0;
     let mut listed = 0;
-    for group in report.groups.iter_mut() {
+    for (group, credit) in report.groups.iter_mut().zip(credits) {
         if budget.is_some() && !group.worth_listing() {
             saving_nothing += 1;
             continue;
         }
         if !left.is_empty() {
-            left.push(group.removable);
+            left.push(credit);
             continue;
         }
         describe(group, sources);
@@ -222,14 +248,14 @@ pub fn text(
             entry = format!("# related: weaker matches, ordered by shared evidence\n{entry}");
         }
         if budget.is_some_and(|limit| out.len() + entry.len() + NOTE_RESERVE > limit) {
-            left.push(group.removable);
+            left.push(credit);
             continue;
         }
         out.push_str(&entry);
         listed += 1;
     }
     if !left.is_empty() {
-        let lines: usize = left.iter().sum();
+        let lines = lines_saved(left.iter().copied());
         writeln!(
             out,
             "# omitted {} groups (~{lines} removable lines); use --all or a larger --budget",
@@ -325,7 +351,7 @@ pub fn compare(before: &Report, after: &Report) -> Result<String, String> {
         [
             report.groups.len(),
             report.groups.iter().map(|group| group.members.len()).sum(),
-            report.groups.iter().map(|group| group.removable).sum(),
+            lines_saved(credited(&report.groups).into_iter()),
         ]
     };
     let (old, new) = (totals(before), totals(after));
