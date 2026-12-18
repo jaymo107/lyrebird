@@ -1441,6 +1441,38 @@ fn frontend_tests_and_minified_files_are_skipped_unless_checked() {
 }
 
 #[test]
+fn files_with_a_versioned_banner_or_in_a_locale_folder_are_skipped() {
+    let dir = temp_dir("copied-in");
+    let own = format!("/*!\n * SPDX-License-Identifier: AGPL-3.0-or-later\n */\n{USE_QUEUE}");
+    let late = format!("{}/*! Lib v1.2.3 */\n{USE_QUEUE}", "\n".repeat(12));
+    write(
+        &dir,
+        "bundled.js",
+        &format!("/*! Lib v1.2.3 | MIT */\n{USE_QUEUE}"),
+    );
+    write(
+        &dir,
+        "preserved.ts",
+        &format!("/**\n * @license Lib 2.0.1\n */\n{USE_QUEUE}"),
+    );
+    write(&dir, "own.js", &own);
+    write(&dir, "late.js", &late);
+    write(&dir, "plain.js", USE_QUEUE);
+    for folder in ["l10n", "components"] {
+        std::fs::create_dir(dir.join(folder)).unwrap();
+        for name in ["da.js", "es_MX.js", "index.js"] {
+            write(&dir.join(folder), name, USE_QUEUE);
+        }
+    }
+    let report = scan_dir(&dir, &["--all"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        report["files"], 7,
+        "own, late, plain, 3 in components, l10n/index: {report}"
+    );
+}
+
+#[test]
 fn a_fix_in_one_vue_file_names_the_copy_in_another() {
     let script = vue(USE_QUEUE);
     let dir = project(
@@ -3639,6 +3671,61 @@ fn unused_reads_dependencies_from_the_vendor_dir_composer_names() {
     let output = run_in(&["unused"], &dir);
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(listed_unused(&output), ["Widget::helper"]);
+}
+
+#[test]
+fn a_vendor_dir_named_by_a_nested_composer_json_is_skipped() {
+    let dir = temp_dir("nested-vendor-dir");
+    for app in ["one", "two"] {
+        let composer = dir.join(app).join("composer");
+        std::fs::create_dir_all(composer.join("composer")).unwrap();
+        write(
+            &composer,
+            "composer.json",
+            r#"{"config": {"vendor-dir": "."}}"#,
+        );
+        write(&composer.join("composer"), "ClassLoader.php", LOADER);
+        write(&dir.join(app), "App.php", LOADER);
+    }
+    let report = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report["files"], 2, "only the two App.php: {report}");
+}
+
+#[test]
+fn a_root_vendor_dir_of_dot_still_scans_the_project() {
+    let dir = temp_dir("root-vendor-dir-dot");
+    write(&dir, "composer.json", r#"{"config": {"vendor-dir": "."}}"#);
+    write(&dir, "App.php", LOADER);
+    let report = scan_dir(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report["files"], 1, "{report}");
+}
+
+const LOADER: &str = "<?php\n\nfunction load($class) {\n    $path = str_replace('\\\\', '/', $class);\n    return $path;\n}\n";
+
+#[test]
+fn unused_skips_a_vendor_dir_a_nested_composer_json_names() {
+    let dir = unused_repo_of_methods(
+        "unused-nested-vendor-dir",
+        &[
+            (
+                "apps/one/composer/composer.json",
+                r#"{"config": {"vendor-dir": "."}}"#.to_string(),
+            ),
+            (
+                "apps/one/composer/composer/Loader.php",
+                class("class Loader", &[public("loaderSpare")]),
+            ),
+            (
+                "apps/one/lib/Own.php",
+                class("class Own", &[public("ownSpare")]),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Own::ownSpare"]);
 }
 
 #[test]
