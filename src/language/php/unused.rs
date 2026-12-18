@@ -27,21 +27,6 @@ const LOADED_FOLDERS: [&str; 12] = [
     "stubs",
     "examples",
 ];
-/// Frameworks find the subclasses and implementations of these without the application naming them.
-const FOUND_BY_PARENT: [&str; 11] = [
-    "AbstractExtension",
-    "ConstraintValidator",
-    "EventSubscriberInterface",
-    "Fixture",
-    "Migration",
-    // Concord builds `CountryProxy` from the name of each model and enum it registers.
-    "EnumProxy",
-    "ModelProxy",
-    "Seeder",
-    "TestCase",
-    "Voter",
-    "VoterInterface",
-];
 /// Calls that list the files in a folder. `in` and `discover*` are Symfony's Finder and Filament.
 const FOLDER_LISTINGS: [&str; 7] = [
     "allFiles",
@@ -55,49 +40,12 @@ const FOLDER_LISTINGS: [&str; 7] = [
 /// Laravel's helpers for a path, and the folder each starts in.
 const PATH_HELPERS: [(&str, &str); 2] = [("app_path", ""), ("base_path", "")];
 const DYNAMIC_FUNCTIONS: [&str; 3] = ["method_exists", "call_user_func", "call_user_func_array"];
-const OUTSIDE_HOOKS: [&str; 7] = [
-    "updated",
-    "updating",
-    "hydrate",
-    "dehydrate",
-    "boot",
-    "initialize",
-    "routeNotificationFor",
-];
 
-/// Livewire, Filament and Laravel's tests call these with the trait's own name on the end.
-const TRAIT_HOOKS: [&str; 13] = [
-    "hydrate",
-    "dehydrate",
-    "booted",
-    "updating",
-    "updated",
-    "rendering",
-    "rendered",
-    "exception",
-    "call",
-    "queryString",
-    "setUp",
-    "tearDown",
-    "cache",
-];
-/// Eloquent calls these on an observer.
-const MODEL_EVENTS: [&str; 15] = [
-    "retrieved",
-    "creating",
-    "created",
-    "updating",
-    "updated",
-    "saving",
-    "saved",
-    "deleting",
-    "deleted",
-    "trashed",
-    "forceDeleting",
-    "forceDeleted",
-    "restoring",
-    "restored",
-    "replicating",
+const LOOKS_FOR: [&str; 4] = [
+    "registerForAutoconfiguration",
+    "is_subclass_of",
+    "isSubclassOf",
+    "implementsInterface",
 ];
 
 /// `get`, `set` and `is` would hide every accessor, so shorter prefixes than this are ignored.
@@ -108,6 +56,7 @@ struct Walk<'a> {
     folder: &'a str,
     found: Declarations,
     dynamic: bool,
+    variable_call: bool,
     lists_folders: bool,
     /// Folders the file names, which count only if it lists folders.
     named: Vec<String>,
@@ -135,12 +84,38 @@ pub fn declarations(path: &str, root: Node, source: &[u8]) -> Declarations {
             .iter_mut()
             .for_each(|class| class.listable = None);
     }
+    found.dynamic = walk.dynamic || walk.variable_call;
     if walk.dynamic {
         found.functions.retain(|function| function.class.is_none());
     } else {
         found.prefixes.clear();
     }
     found
+}
+
+/// The methods a configuration file names without writing them: `event: kernel.response` is
+/// `onKernelResponse`.
+pub fn named_in_config(path: &str, text: &str) -> Vec<String> {
+    if !path.ends_with(".yaml") && !path.ends_with(".yml") {
+        return Vec::new();
+    }
+    text.split("event:")
+        .skip(1)
+        .filter_map(|rest| {
+            let event = rest
+                .trim_start_matches([' ', '\'', '"'])
+                .split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '_')))
+                .next()?;
+            let words = event.split(['.', '_']).filter(|word| !word.is_empty());
+            let name: String = words
+                .flat_map(|word| {
+                    let (first, rest) = word.split_at(1);
+                    [first.to_uppercase(), rest.to_string()]
+                })
+                .collect();
+            (!name.is_empty()).then(|| format!("on{name}"))
+        })
+        .collect()
 }
 
 pub fn is_library(manifest: &[u8]) -> bool {
@@ -165,11 +140,6 @@ fn loaded_by_folder(path: &str) -> bool {
         || format!("{folders}/").contains("resources/views/")
 }
 
-pub fn found_by_parent(name: &str) -> bool {
-    // Every kind of command is registered for being one: `GeneratorCommand`, `MigrateCommand`.
-    name.ends_with("Command") || FOUND_BY_PARENT.contains(&name)
-}
-
 /// Test runners, Laravel's policy discovery and IDEs find these by where they are or what they are
 /// called.
 fn found_by_path(path: &str) -> bool {
@@ -185,40 +155,6 @@ fn spelling(name: &str) -> String {
 fn after<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
     name.strip_prefix(prefix)
         .filter(|rest| rest.starts_with(char::is_uppercase))
-}
-
-/// `hydrateSendsMail` and `getSendsMailForms` in `trait SendsMail`.
-fn named_for_its_trait(name: &str, class: &str) -> bool {
-    TRAIT_HOOKS
-        .iter()
-        .any(|hook| name.strip_prefix(hook) == Some(class))
-        || name
-            .strip_prefix("get")
-            .and_then(|rest| rest.strip_suffix("Forms"))
-            == Some(class)
-}
-
-fn called_by_the_framework(name: &str, class: &DeclaredClass) -> bool {
-    let wraps = |prefix, suffix| after(name, prefix).is_some_and(|rest| rest.ends_with(suffix));
-    // PHP ignores capitals in method names, so Eloquent finds `getAvatarattribute` too.
-    let attribute = |prefix| {
-        after(name, prefix).is_some_and(|rest| rest.to_ascii_lowercase().ends_with("attribute"))
-    };
-    name == "handle"
-        || after(name, "scope").is_some()
-        || after(name, "on").is_some()
-        || attribute("get")
-        || attribute("set")
-        || wraps("create", "Driver")
-        || wraps("prepare", "Rule")
-        // Livewire reads `getTotalProperty` as `$this->total`.
-        || wraps("get", "Property")
-        || class.is_trait
-            && (["boot", "initialize", "mount"]
-                .iter()
-                .any(|prefix| after(name, prefix).is_some())
-                || named_for_its_trait(name, &class.name))
-        || class.name.ends_with("Observer") && MODEL_EVENTS.contains(&name)
 }
 
 fn text<'a>(node: Node, source: &'a [u8]) -> std::borrow::Cow<'a, str> {
@@ -264,18 +200,21 @@ fn full_names<'a>(
     source: &'a [u8],
     walk: &'a Walk,
 ) -> impl Iterator<Item = String> + 'a {
-    named(clause).into_iter().map(move |child| {
-        let written = text(child, source);
-        if let Some(full) = written.strip_prefix('\\') {
-            return full.to_string();
-        }
-        let (first, rest) = written.split_at(written.find('\\').unwrap_or(written.len()));
-        match walk.imports.get(first) {
-            Some(full) => format!("{full}{rest}"),
-            None if rest.is_empty() => written.into_owned(),
-            None => in_namespace(&walk.namespace, &written),
-        }
-    })
+    named(clause)
+        .into_iter()
+        .map(move |child| full_name(&text(child, source), walk))
+}
+
+fn full_name(written: &str, walk: &Walk) -> String {
+    if let Some(full) = written.strip_prefix('\\') {
+        return full.to_string();
+    }
+    let (first, rest) = written.split_at(written.find('\\').unwrap_or(written.len()));
+    match walk.imports.get(first) {
+        Some(full) => format!("{full}{rest}"),
+        None if rest.is_empty() => written.to_string(),
+        None => in_namespace(&walk.namespace, written),
+    }
 }
 
 fn in_namespace(namespace: &str, name: &str) -> String {
@@ -292,6 +231,7 @@ fn class(node: Node, source: &[u8], walk: &Walk) -> DeclaredClass {
             in_namespace(&walk.namespace, &text(name, source))
         }),
         is_trait: node.kind() == "trait_declaration",
+        attributed: node.child_by_field_name("attributes").is_some(),
         ..DeclaredClass::default()
     };
     let body = node.child_by_field_name("body");
@@ -462,7 +402,19 @@ fn visit(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
                 field("name").map_or_else(String::new, |name| text(name, source).into());
         }
         "namespace_use_declaration" => import(&text(node, source), &mut walk.imports),
-        "method_declaration" => declare(node, inside, source, walk),
+        "method_declaration" => {
+            let private = children(node).into_iter().any(|child| {
+                child.kind() == "visibility_modifier" && text(child, source) == "private"
+            });
+            let overridable =
+                !private || inside.is_some_and(|class| walk.found.classes[class].is_trait);
+            if let (Some(class), Some(name), true) = (inside, field("name"), overridable) {
+                walk.found.classes[class]
+                    .methods
+                    .push(text(name, source).into_owned());
+            }
+            declare(node, inside, source, walk);
+        }
         "function_definition" => declare(node, None, source, walk),
         "property_element" | "property_promotion_parameter" => {
             if let (Some(name), Some(class)) = (field("name"), inside) {
@@ -471,6 +423,8 @@ fn visit(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
             }
         }
         "member_call_expression" | "nullsafe_member_call_expression" | "scoped_call_expression" => {
+            looks_for(node, source, walk);
+            asks_for(node, source, walk);
             walk.dynamic |= field("name").is_some_and(|name| name.kind() != "name");
             // laravel/ui names the controllers in this folder from inside the dependency.
             if source[node.byte_range()].starts_with(b"Auth::routes(") {
@@ -478,13 +432,28 @@ fn visit(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
             }
         }
         "function_call_expression" => {
+            looks_for(node, source, walk);
+            asks_for(node, source, walk);
+            sprintf_pieces(node, source, walk);
             walk.dynamic |= field("function")
                 .is_some_and(|name| DYNAMIC_FUNCTIONS.contains(&&*text(name, source)));
+            walk.variable_call |=
+                field("function").is_some_and(|name| name.kind() == "variable_name");
         }
         "array_creation_expression" => {
+            if let [object, name] = children(node)
+                .into_iter()
+                .filter_map(|element| element.named_child(0))
+                .collect::<Vec<_>>()[..]
+                && text(object, source).starts_with('$')
+                && let Some(name) = literal(name, source)
+            {
+                walk.found.called.push(name);
+            }
             walk.dynamic |= source[node.byte_range()].starts_with(b"[$this, $");
         }
         "string" | "encapsed_string" => {
+            interpolated_pieces(node, source, walk);
             walk.found
                 .strings
                 .extend(leading_words(&text(node, source)));
@@ -497,6 +466,7 @@ fn visit(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
             );
         }
         "binary_expression" => {
+            dotted_pieces(node, source, walk);
             walk.found.prefixes.extend(joined_after(node, source));
             walk.found
                 .searched
@@ -507,6 +477,160 @@ fn visit(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
     folders(node, source, walk);
     for child in children(node) {
         visit(child, inside, source, walk);
+    }
+}
+
+fn word(literal: &str) -> Option<String> {
+    let word = literal.rsplit('\\').next()?;
+    let plain = word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (plain && !word.is_empty()).then(|| word.to_string())
+}
+
+/// Keeps what was built around the middle of a name: `Proxy` from `$model.'Proxy'`, and `on` with
+/// `Saved` from `'on'.$event.'Saved'`.
+fn keep_pieces(start: Option<String>, end: Option<String>, walk: &mut Walk) {
+    match (start, end) {
+        (Some(start), Some(end)) => walk.found.pairs.push((start, end)),
+        (None, Some(end)) => walk.found.endings.push(end),
+        _ => {}
+    }
+}
+
+fn dotted_pieces(expression: Node, source: &[u8], walk: &mut Walk) {
+    let dotted = |node: Node| {
+        node.kind() == "binary_expression"
+            && node
+                .child_by_field_name("operator")
+                .is_some_and(|operator| operator.kind() == ".")
+    };
+    if !dotted(expression) || expression.parent().is_some_and(dotted) {
+        return;
+    }
+    let mut operands = Vec::new();
+    let mut node = expression;
+    while dotted(node) {
+        operands.extend(node.child_by_field_name("right"));
+        let Some(left) = node.child_by_field_name("left") else {
+            return;
+        };
+        node = left;
+    }
+    operands.push(node);
+    operands.reverse();
+    let literal = |node: &Node| {
+        let quoted = matches!(node.kind(), "string" | "encapsed_string");
+        quoted
+            .then(|| word(unquoted(&text(*node, source))))
+            .flatten()
+    };
+    let (first, last) = (
+        operands.first().and_then(literal),
+        operands.last().and_then(literal),
+    );
+    let inside = &operands[1..operands.len() - 1];
+    let built = operands.len() > 2 && inside.iter().any(|node| literal(node).is_none())
+        || operands.len() == 2 && (first.is_none() || last.is_none());
+    if built {
+        keep_pieces(first, last, walk);
+    }
+}
+
+fn interpolated_pieces(string: Node, source: &[u8], walk: &mut Walk) {
+    let parts = children(string);
+    let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
+        return;
+    };
+    if parts.len() < 2 || parts.iter().all(|part| part.kind() == "string_content") {
+        return;
+    }
+    let content = |part: &Node| {
+        (part.kind() == "string_content")
+            .then(|| word(&text(*part, source)))
+            .flatten()
+    };
+    keep_pieces(content(first), content(last), walk);
+}
+
+fn sprintf_pieces(call: Node, source: &[u8], walk: &mut Walk) {
+    let is_sprintf = call
+        .child_by_field_name("function")
+        .is_some_and(|name| text(name, source).eq_ignore_ascii_case("sprintf"));
+    let format = call
+        .child_by_field_name("arguments")
+        .and_then(|arguments| arguments.named_child(0))
+        .and_then(|argument| argument.named_child(0))
+        .filter(|format| format.kind() == "string");
+    if let (true, Some(format)) = (is_sprintf, format)
+        && let Some((start, end)) = unquoted(&text(format, source)).split_once("%s")
+    {
+        keep_pieces(word(start), word(end), walk);
+    }
+}
+
+/// The method named by `method_exists($this, 'afterSave')` or `$this->callHook('afterSave')`.
+fn asks_for(call: Node, source: &[u8], walk: &mut Walk) {
+    let name = call
+        .child_by_field_name("name")
+        .or_else(|| call.child_by_field_name("function"));
+    let Some(name) = name.map(|name| text(name, source).to_ascii_lowercase()) else {
+        return;
+    };
+    let arguments: Vec<Node> = call
+        .child_by_field_name("arguments")
+        .map(children)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|argument| argument.named_child(0))
+        .collect();
+    let asked = if matches!(name.as_str(), "method_exists" | "is_callable") {
+        arguments.last()
+    } else if name.starts_with("call") && name.contains("hook") {
+        arguments.first()
+    } else {
+        None
+    };
+    walk.found
+        .called
+        .extend(asked.and_then(|argument| literal(*argument, source)));
+}
+
+/// What a plain quoted string says, if it is a name.
+fn literal(node: Node, source: &[u8]) -> Option<String> {
+    let quoted = matches!(node.kind(), "string" | "encapsed_string");
+    let inner = unquoted(&text(node, source)).to_string();
+    (quoted && inner.chars().all(|c| c.is_alphanumeric() || c == '_') && !inner.is_empty())
+        .then_some(inner)
+}
+
+/// The classes named in `registerForAutoconfiguration(Plugin::class)`: what is built on them is found
+/// by something that never names it.
+fn looks_for(call: Node, source: &[u8], walk: &mut Walk) {
+    let name = call
+        .child_by_field_name("name")
+        .or_else(|| call.child_by_field_name("function"));
+    let looks = name.is_some_and(|name| LOOKS_FOR.contains(&&*text(name, source)));
+    if let (true, Some(arguments)) = (looks, call.child_by_field_name("arguments")) {
+        classes_named(arguments, source, walk);
+    }
+}
+
+fn classes_named(node: Node, source: &[u8], walk: &mut Walk) {
+    if node.kind() == "class_constant_access_expression"
+        && node
+            .child(2)
+            .is_some_and(|name| text(name, source) == "class")
+        && let Some(class) = node.child(0)
+    {
+        let written = text(class, source);
+        let mut full = full_name(&written, walk);
+        // `Plugin::class` with no `use` line means the namespace's own, unlike a parent.
+        if full == written {
+            full = in_namespace(&walk.namespace, &written);
+        }
+        walk.found.registered.push(full);
+    }
+    for child in children(node) {
+        classes_named(child, source, walk);
     }
 }
 
@@ -574,10 +698,21 @@ fn declare(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
     let returns_accessor = node
         .child_by_field_name("return_type")
         .is_some_and(|kind| text(kind, source).contains("Attribute"));
+    let annotated = node
+        .prev_sibling()
+        .filter(|comment| comment.kind() == "comment")
+        .is_some_and(|comment| {
+            let doc = text(comment, source);
+            doc.starts_with("/**")
+                && doc
+                    .split('@')
+                    .skip(1)
+                    .any(|tag| tag.starts_with(char::is_uppercase))
+        });
     let excused = name.starts_with("__")
+        || annotated
         || node.child_by_field_name("attributes").is_some()
-        || returns_accessor
-        || inside.is_some_and(|class| called_by_the_framework(&name, &walk.found.classes[class]));
+        || returns_accessor;
     if excused {
         return;
     }
@@ -590,10 +725,6 @@ fn declare(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
         lines: (node.start_position().row + 1, node.end_position().row + 1),
         private: visibility.as_deref() == Some("private"),
         protected: visibility.as_deref() == Some("protected"),
-        outside_hook: matches!(name.as_str(), "boot" | "initialize")
-            || OUTSIDE_HOOKS
-                .iter()
-                .any(|prefix| after(&name, prefix).is_some()),
         accesses: inside.and_then(|_| {
             ["get", "set", "is", "has", "with"]
                 .iter()

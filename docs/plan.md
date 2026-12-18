@@ -91,7 +91,19 @@ All 5 wrong were framework hooks the skips then did not reach: in a trait (Filam
 
 Right and wrong were judged by reading each declaration, checking the installed dependencies for hooks, and searching further when a name seemed likely to be built. That is less thorough than trying to disprove each one. Dependencies were installed after the tool had run, only to judge with.
 
-**What the frameworks call** is in `src/language/php/frameworks.tsv`, written by `spike/framework_hooks.php` from installed copies of Laravel 10, 12 and 13, its first-party packages, Livewire 3 and 4 and Filament 3, 4 and 5 (about 5,500 types, 1.1 MB in the binary). It holds each type's methods, and about 1,000 names called on an object without its type declaring them (`retryUntil`, `toMail`, `beforeSave`). A class whose parents are all in it, or in the repository, is skipped only for those names; one with any other parent is skipped as before. The gain is small, about 7% more items on the last test, because a model or component with one third-party trait stays skipped.
+**What the frameworks call** is read at run time from the installed `vendor/` folder (or the `vendor-dir` that `composer.json` names), not from a list in the tool, so a new framework or version needs no update. Every installed type gives its parents and the methods it declares. A method is left alone when an installed ancestor declares it (an override or an interface), when the ancestor's package asks for it by name (`method_exists($x, 'afterSave')`, `[$this, 'handle']`) or builds its name (`'get'.$key.'Attribute'`, `'handle'.$type`, `sprintf('scope%s')`) and the part left over is written in the app. A class is left alone when its package builds its name the same way (a `'Proxy'` or `'Extension'` ending), when something registers its ancestor (`is_subclass_of`, `registerForAutoconfiguration`), or when an ancestor in the app carries an attribute. Without `vendor/`, anything built on an outside parent is left alone, so a run without it lists less but not wrongly. It costs 2 to 8 seconds on large apps. The prototype that proved the design is `spike/unused_design.py`.
+
+Each signal was removed one at a time on the eleven tuned apps (118 right, 0 wrong with all of them): without the family rule 57 wrong, without names built from a string 50 (46 of them classes), without installed methods 7, without registered types 4, without the attribute rule 4. Two ideas that did nothing were dropped: class names written in a dependency's strings, and pooling a family by namespace.
+
+**Held-back tests of the vendor-reading build.**
+
+| Set | Right |
+|-----|-------|
+| Seven non-Laravel apps (Symfony demo, Fork CMS, Grav, EspoCRM, Shaarli, LimeSurvey, phpMyFAQ; the build was frozen first) | 42 of 64 (66%) |
+| Nine Laravel apps, sampled items | 77 of 84 (92%) |
+| Seven apps never used (Sylius, Koillection, Grocy, Craft CMS, Concrete CMS, SendPortal, Ampache; frozen first, 57 items) | 25 of 57 (44%) |
+
+The last set is dominated by apps other people write plugins for. Craft, Concrete and Sylius's published components list public methods nothing in the repository calls, which may be their API, and those count as wrong; without those 22 items it is 23 of 35 (66%), the same as the first row. Where the build is wrong: getters read by Twig (`inventory.checkedItemsCount`; fixed afterwards, with no held-back result since), Symfony classes found by a name another package builds (`DependencyInjection/FooExtension`, found by `Bundle`; the rule needs the package to sit on the class's own parent chain, and here it is a different one), methods named by an attribute (`#[AsEventListener]` and `on*`), form collections that call `addX` and `removeX` by property name (a rule for it hid 5 right items for 1 wrong, so it was dropped), HTTP action methods routed from metadata (EspoCRM), methods found with `get_class_methods` (Ampache), and Yii's `get*` and `action*` magic. Laravel is the supported case; Symfony is not yet at 90%.
 
 **How it got there.** The rules came from the prototype, tuned on BookStack, Koel and Snipe-IT.
 
@@ -275,12 +287,15 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 4. A proper planter for TypeScript, so its recall can be compared with PHP's.
 5. A repeatable benchmark over pinned public projects: planted copies, hand labels and real merges, compared between two builds, so a change to matching shows at once whether it helped.
 
-Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods and functions are done.
-1. PHP classes, traits, interfaces and enums are done.
-2. Framework knowledge: Laravel is done. Symfony next.
-3. Say "delete, don't merge" in `scan` when a copy is unused.
-4. Vue components.
-5. TypeScript and JavaScript exports, after comparing with knip.
+Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods, functions and classes are done, and Laravel is the supported case (about 92% on apps nobody had read).
+1. Say "delete, don't merge" in `scan` when a copy is unused.
+2. Vue components.
+3. TypeScript and JavaScript exports, after comparing with knip. Read `node_modules` the way `vendor/` is read.
+4. Symfony, Yii and other non-Laravel PHP, deferred because nobody here uses them. Non-Laravel apps scored 66%, short of the 90% bar. Do the fresh held-back test of the current build first, on 6 to 8 apps never used (the Twig fix has none), then in this order, each with tests and measured on the tuned and held-back sets:
+   - A built name applied across packages: `Bundle` builds `FooExtension` for a class whose parent chain meets another package, so the gate must follow a package's own dependencies, not only the packages on the chain.
+   - Reflection dispatch: `get_class_methods(X::class)` plus a call by name means every method of `X` is called.
+   - Attributes the framework looks up (`#[AsEventListener]` and its `on*` methods), learned from `vendor/` and not from a list.
+   - Platforms with a plugin API (Craft, Concrete, Sylius components): mark public items as possible API instead of listing them as dead. Changes what the output says, so decide that first.
 
 Later, all without AI:
 - **Roll-ups.** Classes or folders that share several groups, shown as one line (`Actions/Orders <-> Actions/Refunds: 6 groups`), so related findings read as one refactor. Built from the groups, not a separate folder-level match, which would miss duplicates across folders.

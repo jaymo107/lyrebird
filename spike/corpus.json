@@ -1,76 +1,543 @@
 [
-  {"name": "BookStack", "url": "https://github.com/BookStackApp/BookStack", "commit": "bb541b772bb873079c7fcd67ad96daa71812a1d0", "set": "tune"},
-  {"name": "koel", "url": "https://github.com/koel/koel", "commit": "071385a7ea1055f786e8cde55a5f105dcd672d6e", "set": "tune"},
-  {"name": "snipe-it", "url": "https://github.com/grokability/snipe-it", "commit": "4e0fa4acbc0216c35f7ae9982c3e05ed0dfbe1df", "set": "tune"},
-  {"name": "firefly-iii", "url": "https://github.com/firefly-iii/firefly-iii", "commit": "c6ce496b446f6378cb8a2d8cb699954c8f8c99f5", "set": "check"},
-  {"name": "monica", "url": "https://github.com/monicahq/monica", "commit": "87cd09504f74a3fb224c3a6c87c29e58dc2079d8", "set": "check"},
-  {"name": "pixelfed", "url": "https://github.com/pixelfed/pixelfed", "commit": "665d9f9cc4fc63c842f7c89aa938befe212581ee", "set": "check"},
-  {"name": "framework", "url": "https://github.com/laravel/framework", "commit": "3fa59abbd943a7a4746773738417ffdf5bcd3ecd", "set": "check", "scan": "src"},
-  {"name": "server", "url": "https://github.com/nextcloud/server", "commit": "4e636245a2f7935fc4b865f8d529f8623156a681", "set": "check", "scan": "apps"},
-  {"name": "solidtime", "url": "https://github.com/solidtime-io/solidtime", "commit": "320c08c46576685d3c600ff2deb8b6248b7c9f45", "set": "check"},
-  {"name": "invoiceninja", "url": "https://github.com/invoiceninja/invoiceninja", "commit": "40a67c46068791a36990b208e1f189a3cf83e392", "set": "check"},
-  {"name": "freescout", "url": "https://github.com/freescout-help-desk/freescout", "commit": "e84ef40267075c8f76ebda80c023fd3f5a08d69d", "set": "check"},
-  {"name": "coolify", "url": "https://github.com/coollabsio/coolify", "commit": "ab89519b4f8815a4ff0cdf8d822bb9d9bbd21f91", "set": "clean1"},
-  {"name": "pterodactyl", "url": "https://github.com/pterodactyl/panel", "commit": "b75bb8801781ba9264b097ddc36a43dcde378e90", "set": "clean1"},
-  {"name": "librenms", "url": "https://github.com/librenms/librenms", "commit": "68191c5dee61633c2e223dfd63ffb56a58d26838", "set": "clean1"},
-  {"name": "wallabag", "url": "https://github.com/wallabag/wallabag", "commit": "b881210856e95c32b3ca52414f522fc275db17e4", "set": "clean1", "scan": "src"},
-  {"name": "kanboard", "url": "https://github.com/kanboard/kanboard", "commit": "74d0b1205eabc93226e9f0f5756fe4e8d82dff42", "set": "clean1"},
-  {"name": "akaunting", "url": "https://github.com/akaunting/akaunting", "commit": "67a1b703c1449aa95ad5819c6076adeeac88dcf0", "set": "clean1"},
-  {"name": "matomo", "url": "https://github.com/matomo-org/matomo", "commit": "19f8436d4d766c079a8563a532ee5a74e3105d78", "set": "clean1", "scan": "core"},
-  {"name": "roadmap", "url": "https://github.com/ploi/roadmap", "commit": "3a7c34d7dcc7b2edf1fbbc34debdfc7ee3be4e51", "set": "clean1"},
-  {"name": "Lychee", "url": "https://github.com/LycheeOrg/Lychee", "commit": "8d63d69e6371d22e772dccc09e1089dcbaa70988", "set": "clean2"},
-  {"name": "vito", "url": "https://github.com/vitodeploy/vito", "commit": "1807d127900665ff472c863dffa4c1b1f56d8b97", "set": "clean2"},
-  {"name": "speedtest-tracker", "url": "https://github.com/alexjustesen/speedtest-tracker", "commit": "9c364322cf1b048a91bd089c0b379bc72d704fc8", "set": "clean2"},
-  {"name": "InvoiceShelf", "url": "https://github.com/InvoiceShelf/InvoiceShelf", "commit": "59a418750d0869542a9ddc09d04d095de53a8257", "set": "clean2"},
-  {"name": "pelican", "url": "https://github.com/pelican-dev/panel", "commit": "aea90cb0aa99d71b39d326395b6409a8a18a1b82", "set": "clean2"},
-  {"name": "Paymenter", "url": "https://github.com/Paymenter/Paymenter", "commit": "e36ffddff4a713a9a3a9b7cfddf0eb924a275791", "set": "clean2"},
-  {"name": "laravel-crm", "url": "https://github.com/krayin/laravel-crm", "commit": "d8f56150214ac5f89f3f6f5fc10e9254e84ec567", "set": "clean2", "scan": "packages"},
-  {"name": "bagisto", "url": "https://github.com/bagisto/bagisto", "commit": "ce5d8edf5b8bdc69f19a3467b48c3a5ff87577fd", "set": "clean2", "scan": "packages"},
-  {"name": "laravel.io", "url": "https://github.com/laravelio/laravel.io", "commit": "244c784225466d04e42ee3aaa6d8da4c1bf9bc85", "set": "clean2"},
-  {"name": "UNIT3D", "url": "https://github.com/HDInnovations/UNIT3D-Community-Edition", "commit": "8b88f4c8182eb3d3912ffef425c3224dcfd596f4", "set": "clean3"},
-  {"name": "relaticle", "url": "https://github.com/relaticle/relaticle", "commit": "db2f0e9b54643c4addfd2782fc2fbb02e2c6f85e", "set": "clean3"},
-  {"name": "pinkary", "url": "https://github.com/pinkary-project/pinkary.com", "commit": "af6bbd8447479e8562f2e2156641cf9d71c3e5b9", "set": "clean3"},
-  {"name": "LinkAce", "url": "https://github.com/Kovah/LinkAce", "commit": "58aaebab45b0ccdee17dc14fe2ae5b8f0d4d1faa", "set": "clean3"},
-  {"name": "2FAuth", "url": "https://github.com/Bubka/2FAuth", "commit": "b3180c84bb33cd410b768021b7ebd5c994a457a7", "set": "clean3"},
-  {"name": "ctrlpanel", "url": "https://github.com/Ctrlpanel-gg/panel", "commit": "b3bd1ed50b9f50b76797d09609980fdb4ae70252", "set": "clean3"},
-  {"name": "phpvms", "url": "https://github.com/phpvms/phpvms", "commit": "ffc1dcc37b3262fd76610b84441314ae2ad967b8", "set": "clean3"},
-  {"name": "HiEvents", "url": "https://github.com/HiEventsDev/Hi.Events", "commit": "f2cda39b7ee60de53425206ff9dcd42d6563bcec", "set": "clean3", "scan": "backend/app"},
-  {"name": "erpsaas", "url": "https://github.com/andrewdwallo/erpsaas", "commit": "565501e64ec7f59e8fbab342d4254ee6ef1202c8", "set": "clean3"},
-  {"name": "convoy", "url": "https://github.com/ConvoyPanel/panel", "commit": "eb5a6ff8ee89784558d38fb55b8a6cdc23adf995", "set": "clean3"},
-  {"name": "aureuserp", "url": "https://github.com/aureuserp/aureuserp", "commit": "e80dcb70c798cf3351426f0771b5104f6f6d21df", "set": "clean4"},
-  {"name": "Azuriom", "url": "https://github.com/Azuriom/Azuriom", "commit": "4af2f9ea6863734cdc7933c56539ee78be2640de", "set": "clean4"},
-  {"name": "genealogy", "url": "https://github.com/MGeurts/genealogy", "commit": "1c33f53441b4cf212662750bc0447c534cfd3b4c", "set": "clean4"},
-  {"name": "yaffa", "url": "https://github.com/kantorge/yaffa", "commit": "42712e79f8b7b8bb8456a3e406bcbb2a3b75a30a", "set": "clean4"},
-  {"name": "biigle", "url": "https://github.com/biigle/core", "commit": "4717137aedebaf093561dac65bf374b6019075dc", "set": "clean4"},
-  {"name": "OpnForm", "url": "https://github.com/OpnForm/OpnForm", "commit": "d1a382a537a6756717b3038b78bbf6167e12a95d", "set": "clean4"},
-  {"name": "LaraBug", "url": "https://github.com/LaraBug/LaraBug", "commit": "0df3ff65d433abe29e05f61896e58ddf5312d4bc", "set": "clean4"},
-  {"name": "LinkStack", "url": "https://github.com/LinkStackOrg/LinkStack", "commit": "35d8205f017014f457f517d3a3285bdc82f151d5", "set": "clean4"},
-  {"name": "eventschedule", "url": "https://github.com/eventschedule/eventschedule", "commit": "7a8d70e884d10d75496f65a25d5b5b85a508bb57", "set": "clean4"},
-  {"name": "filament-demo", "url": "https://github.com/filamentphp/demo", "commit": "c2e48081a5462083f2f8c6e84420374395360e96", "set": "clean4"},
-  {"name": "filamentphp.com", "url": "https://github.com/filamentphp/filamentphp.com", "commit": "127792ecfa2203796f35ffbe509e930610c498a2", "set": "clean5"},
-  {"name": "laravel-starter", "url": "https://github.com/nasirkhan/laravel-starter", "commit": "bf6f52877fd0c48f1b31de89c4d3cf48128edae3", "set": "clean5"},
-  {"name": "daybyday", "url": "https://github.com/Bottelet/DaybydayCRM", "commit": "2199c1ed06623b11b9e1842c70a9fae81d4c7083", "set": "clean5"},
-  {"name": "unopim", "url": "https://github.com/unopim/unopim", "commit": "7ab846efd1e70418c58b526f92a55dab1676da6c", "set": "clean5"},
-  {"name": "NexoPOS", "url": "https://github.com/Blair2004/NexoPOS", "commit": "053cea23e09c0a173c217ddd1888098962dbcead", "set": "clean5"},
-  {"name": "rconfig", "url": "https://github.com/rconfig/rconfig", "commit": "96aec830f9e0765db8bb5268bd338a553c9ad6c2", "set": "clean5"},
-  {"name": "pingcrm", "url": "https://github.com/inertiajs/pingcrm", "commit": "59c77d038f47758417119c28d840025caa9aac6d", "set": "clean5"},
-  {"name": "backpack-demo", "url": "https://github.com/Laravel-Backpack/demo", "commit": "209d71b6576f03f2cb65921edb45400f8f43895b", "set": "clean5"},
-  {"name": "larastreamers", "url": "https://github.com/christophrumpel/larastreamers", "commit": "fb39171e8eaf3ba375b769c4f269ba69ada9f6ed", "set": "clean5"},
-  {"name": "dashboard.spatie.be", "url": "https://github.com/spatie/dashboard.spatie.be", "commit": "ac37f20615c3573fd2ed5458ba110982a0dfe891", "set": "clean5"},
-  {"name": "TastyIgniter", "url": "https://github.com/tastyigniter/TastyIgniter", "commit": "4c88a566e619a385618532148a1cc55ccf2c696b", "set": "clean5"},
-  {"name": "vanguard", "url": "https://github.com/vanguardbackup/vanguard", "commit": "56ba668166f6d861cbd25b9804597b66d8be6131", "set": "classes3"},
-  {"name": "attendize", "url": "https://github.com/Attendize/Attendize", "commit": "9289acbab1583898fd85aeee66c7b613d8971deb", "set": "classes3"},
-  {"name": "kimai", "url": "https://github.com/kimai/kimai", "commit": "8db457a923c75492d3f165dde7bd46ee8b8dd051", "set": "classes4"},
-  {"name": "Part-DB", "url": "https://github.com/Part-DB/Part-DB-server", "commit": "22b0373c02283f88f3f6615d1887644c9998f82d", "set": "classes4"},
-  {"name": "mautic", "url": "https://github.com/mautic/mautic", "commit": "b6a9361e0846323e2927799f2f755bcf5ecb4535", "set": "classes4"},
-  {"name": "glpi", "url": "https://github.com/glpi-project/glpi", "commit": "cafa82f70d4e69b7f764958216bde3acae432567", "set": "classes4"},
-  {"name": "PrestaShop", "url": "https://github.com/PrestaShop/PrestaShop", "commit": "5c8ce1fbe184fe38cacf36ec7e6d6f7f5fcb6816", "set": "classes4"},
-  {"name": "humhub", "url": "https://github.com/humhub/humhub", "commit": "7129777f1d8d54047e46924b375499761c0158c8", "set": "classes4"},
-  {"name": "shlink", "url": "https://github.com/shlinkio/shlink", "commit": "542ae546058af1c3cad251829efcd6d672f7495a", "set": "classes4"},
-  {"name": "crater", "url": "https://github.com/crater-invoice/crater", "commit": "05d5ce26fdd8d9466009163444e944259bc0cc2a", "set": "classes4"},
-  {"name": "Cachet", "url": "https://github.com/cachethq/cachet", "commit": "9de56b67a50e50314bf0d49ed0d3c260380fcfa9", "set": "classes4"},
-  {"name": "davis", "url": "https://github.com/tchapi/davis", "commit": "b7f62e00e6b062003df241c03980df73f9c900a5", "set": "classes5"},
-  {"name": "mbin", "url": "https://github.com/MbinOrg/mbin", "commit": "246cdd0e0d3407ce84657de0e02f51c635b2c78b", "set": "classes5"},
-  {"name": "yii2-starter-kit", "url": "https://github.com/yii2-starter-kit/yii2-starter-kit", "commit": "9ad8d088c990a797766efcc8f770f4d39a3c5c66", "set": "classes5"},
-  {"name": "leantime", "url": "https://github.com/Leantime/leantime", "commit": "5b142868466eb4991ab3053a90521b6c3cd9f16c", "set": "classes5"}
+  {
+    "name": "BookStack",
+    "url": "https://github.com/BookStackApp/BookStack",
+    "commit": "bb541b772bb873079c7fcd67ad96daa71812a1d0",
+    "set": "tune"
+  },
+  {
+    "name": "koel",
+    "url": "https://github.com/koel/koel",
+    "commit": "071385a7ea1055f786e8cde55a5f105dcd672d6e",
+    "set": "tune"
+  },
+  {
+    "name": "snipe-it",
+    "url": "https://github.com/grokability/snipe-it",
+    "commit": "4e0fa4acbc0216c35f7ae9982c3e05ed0dfbe1df",
+    "set": "tune"
+  },
+  {
+    "name": "firefly-iii",
+    "url": "https://github.com/firefly-iii/firefly-iii",
+    "commit": "c6ce496b446f6378cb8a2d8cb699954c8f8c99f5",
+    "set": "check"
+  },
+  {
+    "name": "monica",
+    "url": "https://github.com/monicahq/monica",
+    "commit": "87cd09504f74a3fb224c3a6c87c29e58dc2079d8",
+    "set": "check"
+  },
+  {
+    "name": "pixelfed",
+    "url": "https://github.com/pixelfed/pixelfed",
+    "commit": "665d9f9cc4fc63c842f7c89aa938befe212581ee",
+    "set": "check"
+  },
+  {
+    "name": "framework",
+    "url": "https://github.com/laravel/framework",
+    "commit": "3fa59abbd943a7a4746773738417ffdf5bcd3ecd",
+    "set": "check",
+    "scan": "src"
+  },
+  {
+    "name": "server",
+    "url": "https://github.com/nextcloud/server",
+    "commit": "4e636245a2f7935fc4b865f8d529f8623156a681",
+    "set": "check",
+    "scan": "apps"
+  },
+  {
+    "name": "solidtime",
+    "url": "https://github.com/solidtime-io/solidtime",
+    "commit": "320c08c46576685d3c600ff2deb8b6248b7c9f45",
+    "set": "check"
+  },
+  {
+    "name": "invoiceninja",
+    "url": "https://github.com/invoiceninja/invoiceninja",
+    "commit": "40a67c46068791a36990b208e1f189a3cf83e392",
+    "set": "check"
+  },
+  {
+    "name": "freescout",
+    "url": "https://github.com/freescout-help-desk/freescout",
+    "commit": "e84ef40267075c8f76ebda80c023fd3f5a08d69d",
+    "set": "check"
+  },
+  {
+    "name": "coolify",
+    "url": "https://github.com/coollabsio/coolify",
+    "commit": "ab89519b4f8815a4ff0cdf8d822bb9d9bbd21f91",
+    "set": "clean1"
+  },
+  {
+    "name": "pterodactyl",
+    "url": "https://github.com/pterodactyl/panel",
+    "commit": "b75bb8801781ba9264b097ddc36a43dcde378e90",
+    "set": "clean1"
+  },
+  {
+    "name": "librenms",
+    "url": "https://github.com/librenms/librenms",
+    "commit": "68191c5dee61633c2e223dfd63ffb56a58d26838",
+    "set": "clean1"
+  },
+  {
+    "name": "wallabag",
+    "url": "https://github.com/wallabag/wallabag",
+    "commit": "b881210856e95c32b3ca52414f522fc275db17e4",
+    "set": "clean1",
+    "scan": "src"
+  },
+  {
+    "name": "kanboard",
+    "url": "https://github.com/kanboard/kanboard",
+    "commit": "74d0b1205eabc93226e9f0f5756fe4e8d82dff42",
+    "set": "clean1"
+  },
+  {
+    "name": "akaunting",
+    "url": "https://github.com/akaunting/akaunting",
+    "commit": "67a1b703c1449aa95ad5819c6076adeeac88dcf0",
+    "set": "clean1"
+  },
+  {
+    "name": "matomo",
+    "url": "https://github.com/matomo-org/matomo",
+    "commit": "19f8436d4d766c079a8563a532ee5a74e3105d78",
+    "set": "clean1",
+    "scan": "core"
+  },
+  {
+    "name": "roadmap",
+    "url": "https://github.com/ploi/roadmap",
+    "commit": "3a7c34d7dcc7b2edf1fbbc34debdfc7ee3be4e51",
+    "set": "clean1"
+  },
+  {
+    "name": "Lychee",
+    "url": "https://github.com/LycheeOrg/Lychee",
+    "commit": "8d63d69e6371d22e772dccc09e1089dcbaa70988",
+    "set": "clean2"
+  },
+  {
+    "name": "vito",
+    "url": "https://github.com/vitodeploy/vito",
+    "commit": "1807d127900665ff472c863dffa4c1b1f56d8b97",
+    "set": "clean2"
+  },
+  {
+    "name": "speedtest-tracker",
+    "url": "https://github.com/alexjustesen/speedtest-tracker",
+    "commit": "9c364322cf1b048a91bd089c0b379bc72d704fc8",
+    "set": "clean2"
+  },
+  {
+    "name": "InvoiceShelf",
+    "url": "https://github.com/InvoiceShelf/InvoiceShelf",
+    "commit": "59a418750d0869542a9ddc09d04d095de53a8257",
+    "set": "clean2"
+  },
+  {
+    "name": "pelican",
+    "url": "https://github.com/pelican-dev/panel",
+    "commit": "aea90cb0aa99d71b39d326395b6409a8a18a1b82",
+    "set": "clean2"
+  },
+  {
+    "name": "Paymenter",
+    "url": "https://github.com/Paymenter/Paymenter",
+    "commit": "e36ffddff4a713a9a3a9b7cfddf0eb924a275791",
+    "set": "clean2"
+  },
+  {
+    "name": "laravel-crm",
+    "url": "https://github.com/krayin/laravel-crm",
+    "commit": "d8f56150214ac5f89f3f6f5fc10e9254e84ec567",
+    "set": "clean2",
+    "scan": "packages"
+  },
+  {
+    "name": "bagisto",
+    "url": "https://github.com/bagisto/bagisto",
+    "commit": "ce5d8edf5b8bdc69f19a3467b48c3a5ff87577fd",
+    "set": "clean2",
+    "scan": "packages"
+  },
+  {
+    "name": "laravel.io",
+    "url": "https://github.com/laravelio/laravel.io",
+    "commit": "244c784225466d04e42ee3aaa6d8da4c1bf9bc85",
+    "set": "clean2"
+  },
+  {
+    "name": "UNIT3D",
+    "url": "https://github.com/HDInnovations/UNIT3D-Community-Edition",
+    "commit": "8b88f4c8182eb3d3912ffef425c3224dcfd596f4",
+    "set": "clean3"
+  },
+  {
+    "name": "relaticle",
+    "url": "https://github.com/relaticle/relaticle",
+    "commit": "db2f0e9b54643c4addfd2782fc2fbb02e2c6f85e",
+    "set": "clean3"
+  },
+  {
+    "name": "pinkary",
+    "url": "https://github.com/pinkary-project/pinkary.com",
+    "commit": "af6bbd8447479e8562f2e2156641cf9d71c3e5b9",
+    "set": "clean3"
+  },
+  {
+    "name": "LinkAce",
+    "url": "https://github.com/Kovah/LinkAce",
+    "commit": "58aaebab45b0ccdee17dc14fe2ae5b8f0d4d1faa",
+    "set": "clean3"
+  },
+  {
+    "name": "2FAuth",
+    "url": "https://github.com/Bubka/2FAuth",
+    "commit": "b3180c84bb33cd410b768021b7ebd5c994a457a7",
+    "set": "clean3"
+  },
+  {
+    "name": "ctrlpanel",
+    "url": "https://github.com/Ctrlpanel-gg/panel",
+    "commit": "b3bd1ed50b9f50b76797d09609980fdb4ae70252",
+    "set": "clean3"
+  },
+  {
+    "name": "phpvms",
+    "url": "https://github.com/phpvms/phpvms",
+    "commit": "ffc1dcc37b3262fd76610b84441314ae2ad967b8",
+    "set": "clean3"
+  },
+  {
+    "name": "HiEvents",
+    "url": "https://github.com/HiEventsDev/Hi.Events",
+    "commit": "f2cda39b7ee60de53425206ff9dcd42d6563bcec",
+    "set": "clean3",
+    "scan": "backend/app"
+  },
+  {
+    "name": "erpsaas",
+    "url": "https://github.com/andrewdwallo/erpsaas",
+    "commit": "565501e64ec7f59e8fbab342d4254ee6ef1202c8",
+    "set": "clean3"
+  },
+  {
+    "name": "convoy",
+    "url": "https://github.com/ConvoyPanel/panel",
+    "commit": "eb5a6ff8ee89784558d38fb55b8a6cdc23adf995",
+    "set": "clean3"
+  },
+  {
+    "name": "aureuserp",
+    "url": "https://github.com/aureuserp/aureuserp",
+    "commit": "e80dcb70c798cf3351426f0771b5104f6f6d21df",
+    "set": "clean4"
+  },
+  {
+    "name": "Azuriom",
+    "url": "https://github.com/Azuriom/Azuriom",
+    "commit": "4af2f9ea6863734cdc7933c56539ee78be2640de",
+    "set": "clean4"
+  },
+  {
+    "name": "genealogy",
+    "url": "https://github.com/MGeurts/genealogy",
+    "commit": "1c33f53441b4cf212662750bc0447c534cfd3b4c",
+    "set": "clean4"
+  },
+  {
+    "name": "yaffa",
+    "url": "https://github.com/kantorge/yaffa",
+    "commit": "42712e79f8b7b8bb8456a3e406bcbb2a3b75a30a",
+    "set": "clean4"
+  },
+  {
+    "name": "biigle",
+    "url": "https://github.com/biigle/core",
+    "commit": "4717137aedebaf093561dac65bf374b6019075dc",
+    "set": "clean4"
+  },
+  {
+    "name": "OpnForm",
+    "url": "https://github.com/OpnForm/OpnForm",
+    "commit": "d1a382a537a6756717b3038b78bbf6167e12a95d",
+    "set": "clean4"
+  },
+  {
+    "name": "LaraBug",
+    "url": "https://github.com/LaraBug/LaraBug",
+    "commit": "0df3ff65d433abe29e05f61896e58ddf5312d4bc",
+    "set": "clean4"
+  },
+  {
+    "name": "LinkStack",
+    "url": "https://github.com/LinkStackOrg/LinkStack",
+    "commit": "35d8205f017014f457f517d3a3285bdc82f151d5",
+    "set": "clean4"
+  },
+  {
+    "name": "eventschedule",
+    "url": "https://github.com/eventschedule/eventschedule",
+    "commit": "7a8d70e884d10d75496f65a25d5b5b85a508bb57",
+    "set": "clean4"
+  },
+  {
+    "name": "filament-demo",
+    "url": "https://github.com/filamentphp/demo",
+    "commit": "c2e48081a5462083f2f8c6e84420374395360e96",
+    "set": "clean4"
+  },
+  {
+    "name": "filamentphp.com",
+    "url": "https://github.com/filamentphp/filamentphp.com",
+    "commit": "127792ecfa2203796f35ffbe509e930610c498a2",
+    "set": "clean5"
+  },
+  {
+    "name": "laravel-starter",
+    "url": "https://github.com/nasirkhan/laravel-starter",
+    "commit": "bf6f52877fd0c48f1b31de89c4d3cf48128edae3",
+    "set": "clean5"
+  },
+  {
+    "name": "daybyday",
+    "url": "https://github.com/Bottelet/DaybydayCRM",
+    "commit": "2199c1ed06623b11b9e1842c70a9fae81d4c7083",
+    "set": "clean5"
+  },
+  {
+    "name": "unopim",
+    "url": "https://github.com/unopim/unopim",
+    "commit": "7ab846efd1e70418c58b526f92a55dab1676da6c",
+    "set": "clean5"
+  },
+  {
+    "name": "NexoPOS",
+    "url": "https://github.com/Blair2004/NexoPOS",
+    "commit": "053cea23e09c0a173c217ddd1888098962dbcead",
+    "set": "clean5"
+  },
+  {
+    "name": "rconfig",
+    "url": "https://github.com/rconfig/rconfig",
+    "commit": "96aec830f9e0765db8bb5268bd338a553c9ad6c2",
+    "set": "clean5"
+  },
+  {
+    "name": "pingcrm",
+    "url": "https://github.com/inertiajs/pingcrm",
+    "commit": "59c77d038f47758417119c28d840025caa9aac6d",
+    "set": "clean5"
+  },
+  {
+    "name": "backpack-demo",
+    "url": "https://github.com/Laravel-Backpack/demo",
+    "commit": "209d71b6576f03f2cb65921edb45400f8f43895b",
+    "set": "clean5"
+  },
+  {
+    "name": "larastreamers",
+    "url": "https://github.com/christophrumpel/larastreamers",
+    "commit": "fb39171e8eaf3ba375b769c4f269ba69ada9f6ed",
+    "set": "clean5"
+  },
+  {
+    "name": "dashboard.spatie.be",
+    "url": "https://github.com/spatie/dashboard.spatie.be",
+    "commit": "ac37f20615c3573fd2ed5458ba110982a0dfe891",
+    "set": "clean5"
+  },
+  {
+    "name": "TastyIgniter",
+    "url": "https://github.com/tastyigniter/TastyIgniter",
+    "commit": "4c88a566e619a385618532148a1cc55ccf2c696b",
+    "set": "clean5"
+  },
+  {
+    "name": "vanguard",
+    "url": "https://github.com/vanguardbackup/vanguard",
+    "commit": "56ba668166f6d861cbd25b9804597b66d8be6131",
+    "set": "classes3"
+  },
+  {
+    "name": "attendize",
+    "url": "https://github.com/Attendize/Attendize",
+    "commit": "9289acbab1583898fd85aeee66c7b613d8971deb",
+    "set": "classes3"
+  },
+  {
+    "name": "kimai",
+    "url": "https://github.com/kimai/kimai",
+    "commit": "8db457a923c75492d3f165dde7bd46ee8b8dd051",
+    "set": "classes4"
+  },
+  {
+    "name": "Part-DB",
+    "url": "https://github.com/Part-DB/Part-DB-server",
+    "commit": "22b0373c02283f88f3f6615d1887644c9998f82d",
+    "set": "classes4"
+  },
+  {
+    "name": "mautic",
+    "url": "https://github.com/mautic/mautic",
+    "commit": "b6a9361e0846323e2927799f2f755bcf5ecb4535",
+    "set": "classes4"
+  },
+  {
+    "name": "glpi",
+    "url": "https://github.com/glpi-project/glpi",
+    "commit": "cafa82f70d4e69b7f764958216bde3acae432567",
+    "set": "classes4"
+  },
+  {
+    "name": "PrestaShop",
+    "url": "https://github.com/PrestaShop/PrestaShop",
+    "commit": "5c8ce1fbe184fe38cacf36ec7e6d6f7f5fcb6816",
+    "set": "classes4"
+  },
+  {
+    "name": "humhub",
+    "url": "https://github.com/humhub/humhub",
+    "commit": "7129777f1d8d54047e46924b375499761c0158c8",
+    "set": "classes4"
+  },
+  {
+    "name": "shlink",
+    "url": "https://github.com/shlinkio/shlink",
+    "commit": "542ae546058af1c3cad251829efcd6d672f7495a",
+    "set": "classes4"
+  },
+  {
+    "name": "crater",
+    "url": "https://github.com/crater-invoice/crater",
+    "commit": "05d5ce26fdd8d9466009163444e944259bc0cc2a",
+    "set": "classes4"
+  },
+  {
+    "name": "Cachet",
+    "url": "https://github.com/cachethq/cachet",
+    "commit": "9de56b67a50e50314bf0d49ed0d3c260380fcfa9",
+    "set": "classes4"
+  },
+  {
+    "name": "davis",
+    "url": "https://github.com/tchapi/davis",
+    "commit": "b7f62e00e6b062003df241c03980df73f9c900a5",
+    "set": "classes5"
+  },
+  {
+    "name": "mbin",
+    "url": "https://github.com/MbinOrg/mbin",
+    "commit": "246cdd0e0d3407ce84657de0e02f51c635b2c78b",
+    "set": "classes5"
+  },
+  {
+    "name": "yii2-starter-kit",
+    "url": "https://github.com/yii2-starter-kit/yii2-starter-kit",
+    "commit": "9ad8d088c990a797766efcc8f770f4d39a3c5c66",
+    "set": "classes5"
+  },
+  {
+    "name": "leantime",
+    "url": "https://github.com/Leantime/leantime",
+    "commit": "5b142868466eb4991ab3053a90521b6c3cd9f16c",
+    "set": "classes5"
+  },
+  {
+    "name": "symfony-demo",
+    "url": "https://github.com/symfony/demo",
+    "commit": "2057831c670e25acfd093d3bf07ed4646f0f37fd",
+    "set": "clean6"
+  },
+  {
+    "name": "forkcms",
+    "url": "https://github.com/forkcms/forkcms",
+    "commit": "ff39aef1581118b22e6a790c7e4fba49da6871a2",
+    "set": "clean6"
+  },
+  {
+    "name": "grav",
+    "url": "https://github.com/getgrav/grav",
+    "commit": "4adfc56ed8dc6847ff564662d6d72b802db71cf9",
+    "set": "clean6"
+  },
+  {
+    "name": "phpmyfaq",
+    "url": "https://github.com/thorsten/phpMyFAQ",
+    "commit": "3ff74a827871616c4247ff9c9eb8be49674362b5",
+    "set": "clean6"
+  },
+  {
+    "name": "espocrm",
+    "url": "https://github.com/espocrm/espocrm",
+    "commit": "a8cc77773e0f963c72c85888eebbf82730bde92d",
+    "set": "clean6"
+  },
+  {
+    "name": "shaarli",
+    "url": "https://github.com/shaarli/Shaarli",
+    "commit": "8c1c402ab3fb8ac03f047580399dc1b79f392a49",
+    "set": "clean6"
+  },
+  {
+    "name": "limesurvey",
+    "url": "https://github.com/LimeSurvey/LimeSurvey",
+    "commit": "1e5d5c92f48977044778a38c1fb4aa2a656041c4",
+    "set": "clean6"
+  },
+  {
+    "name": "sulu",
+    "url": "https://github.com/sulu/skeleton",
+    "commit": "de4752de9eb599fe9062a02cbe7a523ec6ddc30c",
+    "set": "clean6"
+  },
+  {
+    "name": "Sylius",
+    "url": "https://github.com/Sylius/Sylius",
+    "commit": "78d961deb6053046e9859a35ff8a84595a3ae169",
+    "set": "clean7"
+  },
+  {
+    "name": "koillection",
+    "url": "https://github.com/koillection/koillection",
+    "commit": "e54eb7034f6f0f1a4564f03c5cec5a869deff7ce",
+    "set": "clean7"
+  },
+  {
+    "name": "grocy",
+    "url": "https://github.com/grocy/grocy",
+    "commit": "667a754e06c17719e281efa04725870b8cf8df15",
+    "set": "clean7"
+  },
+  {
+    "name": "cms",
+    "url": "https://github.com/craftcms/cms",
+    "commit": "189eb54d1c04f93920767f7c95c1cdceb6d15483",
+    "set": "clean7"
+  },
+  {
+    "name": "concretecms",
+    "url": "https://github.com/concretecms/concretecms",
+    "commit": "26ba043ceeec428efeb27e205ecd26a1496c700c",
+    "set": "clean7"
+  },
+  {
+    "name": "sendportal",
+    "url": "https://github.com/mettle/sendportal",
+    "commit": "f759dc848ec986d82f294082ff14009e8c4e90a6",
+    "set": "clean7"
+  },
+  {
+    "name": "ampache",
+    "url": "https://github.com/ampache/ampache",
+    "commit": "e36d1e25d71770dad38b419ebc8ea5d1b818b170",
+    "set": "clean7"
+  }
 ]

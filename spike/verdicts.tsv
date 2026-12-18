@@ -51,6 +51,8 @@ Lychee	8d63d69e6371	app/SmartAlbums/BaseSmartAlbum.php	BaseSmartAlbum::setPublic
 NexoPOS	053cea23e09c	app/Classes/XMLParser.php	XMLParser::getDataByTagName	right
 NexoPOS	053cea23e09c	app/Models/Product.php	Product::defaultPurchaseUnit	right
 NexoPOS	053cea23e09c	app/Models/ScaleRange.php	ScaleRange::containsPLU	right
+NexoPOS	053cea23e09c	app/Models/Transaction.php	Transaction::scopeNotRecurring	right
+NexoPOS	053cea23e09c	app/Models/Transaction.php	Transaction::scopeScheduledBeforeDate	right
 NexoPOS	053cea23e09c	app/Services/CoreService.php	CoreService::getPublicKey	right
 NexoPOS	053cea23e09c	app/Services/DemoService.php	DemoService::extractProductFields	right
 NexoPOS	053cea23e09c	app/Services/Helpers/ArrayHelper.php	ArrayHelper::arrayDivide	right
@@ -58,6 +60,7 @@ NexoPOS	053cea23e09c	app/Services/MenuService.php	MenuService::removeAccountMenu
 NexoPOS	053cea23e09c	app/Services/OrdersService.php	OrdersService::getOrderProduct	right
 NexoPOS	053cea23e09c	app/Services/OrdersService.php	OrdersService::getPaidSales	right
 NexoPOS	053cea23e09c	app/Services/ProductService.php	ProductService::deleteUsingID	right
+NexoPOS	053cea23e09c	app/Services/ProductService.php	ProductService::deleteVariations	right
 NexoPOS	053cea23e09c	app/Services/ProductService.php	ProductService::isPLUUnique	right
 NexoPOS	053cea23e09c	app/Services/ProductService.php	ProductService::sumProductHistory	right
 NexoPOS	053cea23e09c	app/Services/TaxService.php	TaxService::createTaxGroup	right
@@ -168,6 +171,16 @@ PrestaShop	5c8ce1fbe184fe38cacf36ec7e6d6f7f5fcb6816	src/PrestaShopBundle/Entity/
 PrestaShop	5c8ce1fbe184fe38cacf36ec7e6d6f7f5fcb6816	src/PrestaShopBundle/Exception/DomainClassNameMalformedException.php	class DomainClassNameMalformedException	right
 PrestaShop	5c8ce1fbe184fe38cacf36ec7e6d6f7f5fcb6816	src/PrestaShopBundle/Form/Extension/IntegerTypeExtension.php	class IntegerTypeExtension	wrong
 PrestaShop	5c8ce1fbe184fe38cacf36ec7e6d6f7f5fcb6816	src/PrestaShopBundle/Form/Extension/NumberTypeExtension.php	class NumberTypeExtension	wrong
+Sylius	78d961deb605	src/Sylius/Abstraction/StateMachine/src/DependencyInjection/SyliusStateMachineAbstractionExtension.php	class SyliusStateMachineAbstractionExtension	wrong
+Sylius	78d961deb605	src/Sylius/Behat/Service/AutocompleteHelper.php	AutocompleteHelper::chooseValue	right
+Sylius	78d961deb605	src/Sylius/Bundle/AdminBundle/Event/ProductMenuBuilderEvent.php	class ProductMenuBuilderEvent	right
+Sylius	78d961deb605	src/Sylius/Bundle/AdminBundle/Event/ProductVariantMenuBuilderEvent.php	class ProductVariantMenuBuilderEvent	right
+Sylius	78d961deb605	src/Sylius/Bundle/ChannelBundle/Doctrine/ORM/ChannelRepository.php	ChannelRepository::findOneByHostname	right
+Sylius	78d961deb605	src/Sylius/Bundle/CoreBundle/Collector/SyliusCollector.php	SyliusCollector::getDefaultCurrencyCode	wrong
+Sylius	78d961deb605	src/Sylius/Bundle/CustomerBundle/DependencyInjection/SyliusCustomerExtension.php	class SyliusCustomerExtension	wrong
+Sylius	78d961deb605	src/Sylius/Bundle/PayumBundle/DependencyInjection/SyliusPayumExtension.php	class SyliusPayumExtension	wrong
+Sylius	78d961deb605	src/Sylius/Component/Core/Provider/CatalogPromotionVariantsProviderInterface.php	interface CatalogPromotionVariantsProviderInterface	wrong
+Sylius	78d961deb605	src/Sylius/Component/Taxonomy/Model/TaxonsAwareInterface.php	interface TaxonsAwareInterface	wrong
 UNIT3D	8b88f4c8182e	app/Events/CommentCreated.php	class CommentCreated	right
 UNIT3D	8b88f4c8182e	app/Events/MessageEdited.php	class MessageEdited	right
 UNIT3D	8b88f4c8182e	app/Helpers/Language.php	Language::getShortCode	right
@@ -189,6 +202,16 @@ akaunting	67a1b703c144	app/Traits/Transactions.php	Transactions::addIncomeType	r
 akaunting	67a1b703c144	app/Traits/Transactions.php	Transactions::getTransactionFormRoutesOfType	right
 akaunting	67a1b703c144	app/Traits/Uploads.php	Uploads::importMedia	right
 akaunting	67a1b703c144	app/View/Presenters/Menu.php	Menu::getCloseTagWrapper	wrong
+ampache	e36d1e25d717	src/Gui/Artist/ArtistInfoView.php	ArtistInfoView::getArtistIdWithArt	right
+ampache	e36d1e25d717	src/Gui/Playback/WebPlayerView.php	WebPlayerView::getReplaygainIcon	right
+ampache	e36d1e25d717	src/Gui/Playback/WebPlayerView.php	WebPlayerView::getShowAlbumLabelJs	right
+ampache	e36d1e25d717	src/Gui/Song/SongViewAdapter.php	SongViewAdapter::getPreferencesIcon	right
+ampache	e36d1e25d717	src/Module/Api/Daap_Api.php	Daap_Api::content_codes	wrong
+ampache	e36d1e25d717	src/Module/Catalog/Catalog.php	Catalog::filter_catalog_count	right
+ampache	e36d1e25d717	src/Module/Catalog/Catalog.php	Catalog::filter_user_count	right
+ampache	e36d1e25d717	src/Module/Playback/Localplay/Upnp/UPnPPlaylist.php	UPnPPlaylist::CurrentPos	right
+ampache	e36d1e25d717	src/Module/Playback/User_Playlist.php	User_Playlist::set_current_id	right
+ampache	e36d1e25d717	src/Module/System/Dba.php	Dba::affected_rows	right
 attendize	9289acbab158	app/Http/Controllers/EventQuestionsController.php	class EventQuestionsController	right
 attendize	9289acbab158	app/Http/Controllers/ImageController.php	class ImageController	right
 attendize	9289acbab158	app/Models/DiscountCode.php	class DiscountCode	right
@@ -211,6 +234,7 @@ aureuserp	e80dcb70c798	plugins/webkul/sales/src/SaleManager.php	SaleManager::com
 aureuserp	e80dcb70c798	plugins/webkul/support/src/Services/SchemaRegistry.php	SchemaRegistry::clearResource	right
 backpack-demo	209d71b6576f	app/Http/Controllers/Admin/Operations/SMSOperation.php	SMSOperation::getSMSForm	wrong
 backpack-demo	209d71b6576f	app/Http/Controllers/Admin/Operations/SMSOperation.php	SMSOperation::postSMSForm	wrong
+backpack-demo	209d71b6576f	app/PageTemplates.php	trait PageTemplates	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Admin/src/Helpers/Reporting/Cart.php	Cart::getTodayCartsProgress	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Admin/src/Helpers/Reporting/Cart.php	Cart::getTotalCartsProgress	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Attribute/src/Models/AttributeGroupTranslationProxy.php	class AttributeGroupTranslationProxy	wrong
@@ -265,6 +289,26 @@ bagisto	ce5d8edf5b8b	packages/Webkul/Tax/src/Repositories/TaxMapRepository.php	c
 bagisto	ce5d8edf5b8b	packages/Webkul/Theme/src/Exceptions/ThemeAlreadyExists.php	class ThemeAlreadyExists	right
 bagisto	ce5d8edf5b8b	packages/Webkul/Theme/src/Models/SectionTranslationProxy.php	class SectionTranslationProxy	wrong
 biigle	4717137aedeb	app/Services/Modules.php	Modules::addMixin	wrong
+cms	189eb54d1c04	src/behaviors/SessionBehavior.php	SessionBehavior::deauthorize	wrong
+cms	189eb54d1c04	src/db/PrimaryReplicaTrait.php	PrimaryReplicaTrait::getPrimaryConfig	wrong
+cms	189eb54d1c04	src/db/PrimaryReplicaTrait.php	PrimaryReplicaTrait::getReplica	wrong
+cms	189eb54d1c04	src/db/PrimaryReplicaTrait.php	PrimaryReplicaTrait::setPrimaries	wrong
+cms	189eb54d1c04	src/helpers/Assets.php	Assets::urlAppendix	wrong
+cms	189eb54d1c04	src/helpers/ProjectConfig.php	ProjectConfig::ensureAllSectionsProcessed	wrong
+cms	189eb54d1c04	src/i18n/I18N.php	I18N::getIsIntlLoaded	wrong
+cms	189eb54d1c04	src/services/Categories.php	Categories::fillGapsInCategories	wrong
+cms	189eb54d1c04	src/services/Categories.php	Categories::isGroupTemplateValid	wrong
+cms	189eb54d1c04	src/services/Fields.php	Fields::getLayoutsByIds	wrong
+concretecms	26ba043ceeec	concrete/src/Command/Process/Command/DeleteProcessCommandHandler.php	class DeleteProcessCommandHandler	wrong
+concretecms	26ba043ceeec	concrete/src/Entity/Attribute/Type.php	Type::getAttributeCategories	wrong
+concretecms	26ba043ceeec	concrete/src/Entity/Health/Report/Finding.php	Finding::getRawMessage	wrong
+concretecms	26ba043ceeec	concrete/src/Entity/User/User.php	User::setUserPreviousLogin	wrong
+concretecms	26ba043ceeec	concrete/src/Express/ObjectBuilder/FieldsetBuilder.php	FieldsetBuilder::addAssociationControl	wrong
+concretecms	26ba043ceeec	concrete/src/File/Type/Type.php	Type::getUsedTypeList	wrong
+concretecms	26ba043ceeec	concrete/src/Form/Service/DestinationPicker/DestinationPicker.php	DestinationPicker::unregisterPicker	wrong
+concretecms	26ba043ceeec	concrete/src/Foundation/ClassLoader.php	ClassLoader::activateAutoloaders	right
+concretecms	26ba043ceeec	concrete/src/Health/Report/Message/RunReportTestMessageHandler.php	class RunReportTestMessageHandler	wrong
+concretecms	26ba043ceeec	concrete/src/Logging/Processor/ServerInfoProcessor.php	class ServerInfoProcessor	right
 convoy	eb5a6ff8ee89	app/Casts/NullableEncrypter.php	class NullableEncrypter	right
 convoy	eb5a6ff8ee89	app/Data/Server/ConsoleCredentialsData.php	class ConsoleCredentialsData	right
 convoy	eb5a6ff8ee89	app/Data/Server/Deployments/ServerDeploymentData.php	class ServerDeploymentData	right
@@ -328,8 +372,11 @@ ctrlpanel	b3bd1ed50b9f	public/installer/src/functions/environment.php	getZipVers
 ctrlpanel	b3bd1ed50b9f	public/installer/src/functions/utils.php	decryptSettingsValue	right
 ctrlpanel	b3bd1ed50b9f	public/installer/src/functions/utils.php	determineIfRunningInDocker	right
 ctrlpanel	b3bd1ed50b9f	public/installer/src/functions/utils.php	encryptSettingsValue	right
+dashboard.spatie.be	ac37f20615c3	app/Events/Heartbeat.php	class Heartbeat	right
+dashboard.spatie.be	ac37f20615c3	app/Events/UpdateAppearance.php	class UpdateAppearance	right
 dashboard.spatie.be	ac37f20615c3	app/Tiles/TeamMember/TeamMemberStore.php	TeamMemberStore::setNothingPlaying	right
 davis	b7f62e00e6b062003df241c03980df73f9c900a5	src/Entity/Calendar.php	Calendar::addObject	right
+daybyday	2199c1ed0662	app/Http/Controllers/AuthRegisterController.php	class AuthRegisterController	right
 daybyday	2199c1ed0662	app/Http/Controllers/ClientsController.php	ClientsController::getAllClientsCount	right
 daybyday	2199c1ed0662	app/Http/Controllers/ClientsController.php	ClientsController::listAllClients	right
 daybyday	2199c1ed0662	app/Models/Integration.php	Integration::getApi	right
@@ -340,6 +387,7 @@ daybyday	2199c1ed0662	app/Services/Entrust/EntrustCacheService.php	EntrustCacheS
 daybyday	2199c1ed0662	app/Services/Entrust/EntrustCacheService.php	EntrustCacheService::clearRoles	right
 daybyday	2199c1ed0662	app/Services/InvoiceNumber/InvoiceNumberService.php	InvoiceNumberService::increaseInvoiceNumber	right
 daybyday	2199c1ed0662	app/Services/Storage/GetStorageProvider.php	GetStorageProvider::fromIntegration	right
+daybyday	2199c1ed0662	app/Traits/Blameable.php	Blameable::bootBlameable	right
 daybyday	2199c1ed0662	app/Zizaco/Entrust/Entrust.php	Entrust::routeNeedsPermission	right
 daybyday	2199c1ed0662	app/Zizaco/Entrust/Entrust.php	Entrust::routeNeedsRole	right
 daybyday	2199c1ed0662	app/Zizaco/Entrust/Entrust.php	Entrust::routeNeedsRoleOrPermission	right
@@ -358,6 +406,18 @@ erpsaas	565501e64ec7	app/Observers/RecurringInvoiceObserver.php	RecurringInvoice
 erpsaas	565501e64ec7	app/Services/AccountService.php	AccountService::getDebitBalance	right
 erpsaas	565501e64ec7	app/Services/AccountService.php	AccountService::getTotalBalanceForAllBankAccounts	right
 erpsaas	565501e64ec7	app/Services/CompanySettingsService.php	CompanySettingsService::getDefaultWeekStart	right
+espocrm	a8cc77773e0f	application/Espo/Controllers/Admin.php	Admin::postActionRunUpgrade	wrong
+espocrm	a8cc77773e0f	application/Espo/Controllers/Extension.php	Extension::postActionUninstall	wrong
+espocrm	a8cc77773e0f	application/Espo/Controllers/Oidc.php	Oidc::getActionAuthorizationData	wrong
+espocrm	a8cc77773e0f	application/Espo/Core/Controllers/Record.php	Record::putActionFollow	wrong
+espocrm	a8cc77773e0f	application/Espo/Core/Di/HtmlizerFactoryAware.php	interface HtmlizerFactoryAware	wrong
+espocrm	a8cc77773e0f	application/Espo/Core/PhoneNumber/InternationalValidator.php	class InternationalValidator	right
+espocrm	a8cc77773e0f	application/Espo/Core/Select/Where/Item.php	Item::fromRawAndGroup	right
+espocrm	a8cc77773e0f	application/Espo/Hooks/User/DeleteUserState.php	class DeleteUserState	wrong
+espocrm	a8cc77773e0f	application/Espo/Modules/Crm/Entities/Meeting.php	Meeting::setJoinUrl	right
+espocrm	a8cc77773e0f	application/Espo/ORM/Defs/RelationDefs.php	RelationDefs::isHasOne	right
+espocrm	a8cc77773e0f	application/Espo/ORM/Query/Select.php	Select::getUseIndex	right
+espocrm	a8cc77773e0f	application/Espo/ORM/Query/SelectingBuilderTrait.php	SelectingBuilderTrait::hasLeftJoinAlias	wrong
 eventschedule	7a8d70e884d1	app/Http/Requests/UserEmailVerificationRequest.php	UserEmailVerificationRequest::fulfill	right
 eventschedule	7a8d70e884d1	app/Services/Graphics/AbstractEventDesign.php	AbstractEventDesign::addTextWithShadow	right
 eventschedule	7a8d70e884d1	app/Services/Graphics/AbstractEventDesign.php	AbstractEventDesign::containsLTRCharacters	right
@@ -373,6 +433,7 @@ eventschedule	7a8d70e884d1	app/Services/Media/ImageUtils.php	ImageUtils::cleanup
 eventschedule	7a8d70e884d1	app/Services/Promotions/BoostPartnerService.php	BoostPartnerService::isAccessError	right
 eventschedule	7a8d70e884d1	app/Services/Schedules/DigitalOceanService.php	DigitalOceanService::getDomainStatus	right
 eventschedule	7a8d70e884d1	app/Services/VendorMaps/VendorMapClaims.php	VendorMapClaims::seasonOf	right
+filamentphp.com	127792ecfa22	app/Models/Plugin.php	Plugin::getDocsCacheKeys	right
 firefly-iii	c6ce496b446f	app/Api/V1/Requests/Generic/SingleDateRequest.php	class SingleDateRequest	right
 firefly-iii	c6ce496b446f	app/Http/Controllers/Json/AutoCompleteController.php	class AutoCompleteController	right
 firefly-iii	c6ce496b446f	app/Http/Requests/BudgetIncomeRequest.php	class BudgetIncomeRequest	right
@@ -384,6 +445,18 @@ firefly-iii	c6ce496b446f	app/Models/PeriodStatistic.php	PeriodStatistic::seconda
 firefly-iii	c6ce496b446f	app/Models/PeriodStatistic.php	PeriodStatistic::tertiaryStatable	right
 firefly-iii	c6ce496b446f	app/Notifications/ReturnsSettings.php	class ReturnsSettings	right
 firefly-iii	c6ce496b446f	app/Providers/BroadcastServiceProvider.php	class BroadcastServiceProvider	right
+forkcms	ff39aef15811	src/Backend/Core/Js/ckfinder/core/connector/php/CKSource/CKFinder/Filesystem/File/CopiedFile.php	CopiedFile::getSourceFilePath	right
+forkcms	ff39aef15811	src/Backend/Core/Language/Language.php	Language::getCheckboxValues	right
+forkcms	ff39aef15811	src/Backend/Modules/Groups/Engine/Model.php	Model::isUserInGroup	right
+forkcms	ff39aef15811	src/Backend/Modules/MediaLibrary/Domain/MediaGroup/Type.php	Type::isAll	right
+forkcms	ff39aef15811	src/Backend/Modules/MediaLibrary/Domain/MediaGroup/Type.php	Type::isImageFile	right
+forkcms	ff39aef15811	src/Backend/Modules/MediaLibrary/Domain/MediaItem/StorageType.php	StorageType::isVimeo	right
+forkcms	ff39aef15811	src/Backend/Modules/MediaLibrary/Domain/MediaItem/StorageType.php	StorageType::isYoutube	right
+forkcms	ff39aef15811	src/Common/Core/Header/Priority.php	Priority::isDebug	right
+forkcms	ff39aef15811	src/Common/Doctrine/Entity/Meta.php	Meta::serialiseData	wrong
+forkcms	ff39aef15811	src/Common/Doctrine/ValueObject/SEOFollow.php	SEOFollow::isNofollow	right
+forkcms	ff39aef15811	src/ForkCMS/Imagine/Service/FilterService.php	FilterService::getUrlOfFilteredImageWithRuntimeFilters	right
+forkcms	ff39aef15811	src/ForkCMS/Utility/PhpSpreadsheet/Reader/Filter/ChunkReadFilter.php	ChunkReadFilter::setChunk	right
 freescout	e84ef4026707	app/Observers/SendLogObserver.php	class SendLogObserver	right
 genealogy	1c33f53441b4	app/Gedcom/Import/Import.php	Import::getStatistics	right
 genealogy	1c33f53441b4	app/Gedcom/Import/MediaImportHandler.php	MediaImportHandler::buildMediaRegistry	right
@@ -391,6 +464,23 @@ genealogy	1c33f53441b4	app/Livewire/Traits/HandlesPhotoUploads.php	HandlesPhotoU
 genealogy	1c33f53441b4	app/Livewire/Traits/HandlesPhotoUploads.php	HandlesPhotoUploads::updatingFormUploads	wrong
 genealogy	1c33f53441b4	app/Policies/UserPolicy.php	UserPolicy::restoreAny	right
 glpi	cafa82f70d4e69b7f764958216bde3acae432567	src/Glpi/Exception/EmptyCurlContentException.php	class EmptyCurlContentException	right
+grav	4adfc56ed8dc	system/src/Grav/Common/Assets/Traits/TestingAssetsTrait.php	TestingAssetsTrait::setCollection	right
+grav	4adfc56ed8dc	system/src/Grav/Common/Assets/Traits/TestingAssetsTrait.php	TestingAssetsTrait::setCss	right
+grav	4adfc56ed8dc	system/src/Grav/Common/Flex/Types/Pages/Storage/PageStorage.php	PageStorage::buildFilepath	right
+grav	4adfc56ed8dc	system/src/Grav/Common/Scheduler/Cron.php	Cron::getDaysOfMonth	right
+grav	4adfc56ed8dc	system/src/Grav/Framework/Flex/Traits/FlexMediaTrait.php	FlexMediaTrait::checkMediaFilename	wrong
+grav	4adfc56ed8dc	system/src/Grav/Framework/Flex/Traits/FlexMediaTrait.php	FlexMediaTrait::checkUploadedMediaFile	right
+grav	4adfc56ed8dc	system/src/Grav/Framework/Form/Traits/FormTrait.php	FormTrait::getTasks	wrong
+grav	4adfc56ed8dc	system/src/Grav/Framework/Psr7/ServerRequest.php	ServerRequest::getParsedBodyParam	wrong
+grav	4adfc56ed8dc	system/src/Grav/Framework/Psr7/Traits/ResponseDecoratorTrait.php	ResponseDecoratorTrait::withResponse	wrong
+grav	4adfc56ed8dc	system/src/Grav/Framework/Psr7/Traits/ServerRequestDecoratorTrait.php	ServerRequestDecoratorTrait::withAttributes	wrong
+grav	4adfc56ed8dc	system/src/Grav/Installer/Versions.php	Versions::getTheme	right
+grav	4adfc56ed8dc	system/src/Grav/Installer/Versions.php	Versions::getThemes	right
+grocy	667a754e06c1	helpers/WebhookRunner.php	WebhookRunner::runAll	right
+grocy	667a754e06c1	helpers/extensions.php	FindAllItemsInArrayByValue	right
+grocy	667a754e06c1	helpers/extensions.php	SumArrayValue	right
+grocy	667a754e06c1	helpers/extensions.php	string_ends_with	right
+grocy	667a754e06c1	services/ApiKeyService.php	ApiKeyService::RemoveApiKey	right
 humhub	7129777f1d8d54047e46924b375499761c0158c8	protected/humhub/controllers/HomeController.php	class HomeController	wrong
 humhub	7129777f1d8d54047e46924b375499761c0158c8	protected/humhub/controllers/OembedController.php	class OembedController	wrong
 humhub	7129777f1d8d54047e46924b375499761c0158c8	protected/humhub/modules/admin/controllers/UserProfileController.php	class UserProfileController	wrong
@@ -441,6 +531,16 @@ koel	071385a7ea10	app/Http/Requests/SpotifyCallbackRequest.php	class SpotifyCall
 koel	071385a7ea10	app/Services/Contracts/ObjectStorageInterface.php	interface ObjectStorageInterface	right
 koel	071385a7ea10	app/Values/LastfmLoveTrackParameters.php	class LastfmLoveTrackParameters	right
 koel	071385a7ea10	app/Values/Transcoding/TranscodeResult.php	class TranscodeResult	right
+koillection	e54eb7034f6f	src/Entity/Inventory.php	Inventory::getCheckedItemsCount	wrong
+koillection	e54eb7034f6f	src/Entity/Item.php	Item::getAllRelatedItems	wrong
+koillection	e54eb7034f6f	src/Entity/Item.php	Item::removeRelatedItem	right
+koillection	e54eb7034f6f	src/Entity/Search.php	Search::removeBlock	wrong
+koillection	e54eb7034f6f	src/Entity/SearchBlock.php	SearchBlock::removeFilter	right
+koillection	e54eb7034f6f	src/Entity/User.php	User::getDateFormatForJs	wrong
+koillection	e54eb7034f6f	src/Entity/User.php	User::getDateFormatWithTime	wrong
+koillection	e54eb7034f6f	src/Entity/User.php	User::setSalt	right
+koillection	e54eb7034f6f	src/EventListener/AccessDeniedListener.php	AccessDeniedListener::onKernelException	wrong
+koillection	e54eb7034f6f	src/EventListener/LocaleListener.php	LocaleListener::onSecurityInteractiveLogin	wrong
 larastreamers	fb39171e8eaf	app/Services/Twitter/TwitterFake.php	TwitterFake::assertTweetNotSent	right
 larastreamers	fb39171e8eaf	app/Services/Twitter/TwitterFake.php	TwitterFake::assertTweetSent	right
 laravel-crm	d8f56150214a	packages/Webkul/Activity/src/Repositories/ParticipantRepository.php	class ParticipantRepository	right
@@ -468,6 +568,12 @@ laravel-crm	d8f56150214a	packages/Webkul/DataTransfer/src/Helpers/Importers/Prod
 laravel-crm	d8f56150214a	packages/Webkul/Email/src/Helpers/Parser.php	Parser::getFromName	right
 laravel-crm	d8f56150214a	packages/Webkul/GoogleContact/src/Models/GoogleContactAccountProxy.php	class GoogleContactAccountProxy	wrong
 laravel-crm	d8f56150214a	packages/Webkul/WebForm/src/Http/Controllers/WebFormController.php	WebFormController::findPersonByEmail	right
+laravel-starter	bf6f52877fd0	app/Models/Presenters/UserPresenter.php	UserPresenter::getRolesAttribute	wrong
+laravel-starter	bf6f52877fd0	app/Models/Presenters/UserPresenter.php	UserPresenter::getRolesListAttribute	wrong
+laravel-starter	bf6f52877fd0	app/Models/Presenters/UserPresenter.php	UserPresenter::getUrlFacebookAttribute	wrong
+laravel-starter	bf6f52877fd0	app/Models/Presenters/UserPresenter.php	UserPresenter::getUrlInstagramAttribute	wrong
+laravel-starter	bf6f52877fd0	app/Models/Presenters/UserPresenter.php	UserPresenter::getUrlTwitterAttribute	wrong
+laravel-starter	bf6f52877fd0	app/Models/Presenters/UserPresenter.php	UserPresenter::getUrlYoutubeAttribute	wrong
 laravel-starter	bf6f52877fd0	app/Models/Presenters/UserPresenter.php	UserPresenter::socialFieldsNames	right
 laravel-starter	bf6f52877fd0	app/Traits/AutoDiscoverModuleSeeders.php	AutoDiscoverModuleSeeders::callModuleSeeders	right
 laravel.io	244c78422546	app/Queries/SearchArticles.php	class SearchArticles	right
@@ -509,6 +615,18 @@ librenms	68191c5dee61	app/Models/MplsLspPath.php	MplsLspPath::arHops	right
 librenms	68191c5dee61	app/Models/ServiceTemplate.php	ServiceTemplate::updateServiceTemplatesForDevice	right
 librenms	68191c5dee61	app/Models/ServiceTemplate.php	ServiceTemplate::updateServiceTemplatesForDeviceGroup	right
 librenms	68191c5dee61	app/Models/Traits/HasThresholds.php	HasThresholds::doesntHaveThresholds	right
+limesurvey	1e5d5c92f489	application/controllers/OptinController.php	OptinController::actionaddtokens	wrong
+limesurvey	1e5d5c92f489	application/core/LSBootstrap.php	class LSBootstrap	wrong
+limesurvey	1e5d5c92f489	application/extensions/yiiwheels/widgets/fileupload/WhBasicFileUpload.php	class WhBasicFileUpload	wrong
+limesurvey	1e5d5c92f489	application/helpers/admin/label_helper.php	fixorder	right
+limesurvey	1e5d5c92f489	application/helpers/sanitize_helper.php	check_paranoid_string	right
+limesurvey	1e5d5c92f489	application/helpers/sanitize_helper.php	sanitize_user	right
+limesurvey	1e5d5c92f489	application/libraries/ExtensionInstaller/ExtensionUpdater.php	ExtensionUpdater::implodeVersions	right
+limesurvey	1e5d5c92f489	application/models/InstallerConfigForm.php	InstallerConfigForm::getIsMysql	right
+limesurvey	1e5d5c92f489	application/models/SavedControl.php	SavedControl::getAllRecords	right
+limesurvey	1e5d5c92f489	application/models/SurveyDynamic.php	SurveyDynamic::getEllipsize_header_value	right
+limesurvey	1e5d5c92f489	application/models/TokenDynamic.php	TokenDynamic::getStandardColsForGrid	right
+limesurvey	1e5d5c92f489	application/models/services/SurveyUseCaptcha.php	SurveyUseCaptcha::convertSurveyAccessToUseCaptcha	right
 matomo	19f8436d4d76	core/AssetManager/UIAssetMerger/StylesheetUIAssetMerger.php	StylesheetUIAssetMerger::countDirectoriesInPathToRoot	right
 matomo	19f8436d4d76	core/DataArray.php	DataArray::isRowActions	right
 matomo	19f8436d4d76	core/DeviceDetector/DeviceDetectorFactory.php	DeviceDetectorFactory::clearInstancesCache	right
@@ -561,6 +679,7 @@ pelican	aea90cb0aa99	app/Traits/Filament/CanCustomizeRelations.php	CanCustomizeR
 pelican	aea90cb0aa99	app/Traits/Filament/CanCustomizeSteps.php	CanCustomizeSteps::registerCustomSteps	right
 pelican	aea90cb0aa99	app/Traits/Filament/CanModifyForm.php	CanModifyForm::modifyForm	right
 pelican	aea90cb0aa99	app/Traits/Filament/CanModifyTable.php	CanModifyTable::modifyTable	right
+phpmyfaq	3ff74a827871	phpmyfaq/src/phpMyFAQ/Controller/Administration/Api/FaqController.php	FaqController::userMayEditFaqInAnyLanguage	right
 phpvms	ffc1dcc37b32	app/Contracts/ImportExport.php	ImportExport::checkColumns	right
 phpvms	ffc1dcc37b32	app/Features/OAuth/Helpers/OAuthConnectionService.php	OAuthConnectionService::updateManaged	right
 phpvms	ffc1dcc37b32	app/Features/OAuth/OAuthService.php	OAuthService::refreshTokenIfExpired	right
@@ -590,11 +709,13 @@ pterodactyl	b75bb8801781	app/Extensions/Backups/BackupManager.php	BackupManager:
 pterodactyl	b75bb8801781	app/Extensions/ExtensionProvider.php	ExtensionProvider::registerWebRoutes	wrong
 pterodactyl	b75bb8801781	app/Models/ApiKey.php	ApiKey::tokenable	wrong
 pterodactyl	b75bb8801781	app/Models/Server.php	Server::hasTag	right
+rconfig	96aec830f9e0	app/Console/Kernel.php	Kernel::onTaskFailureActions	right
 rconfig	96aec830f9e0	app/Http/Controllers/Api/DeviceCommentController.php	DeviceCommentController::activeCommentsByDeviceId	right
 rconfig	96aec830f9e0	app/Http/Controllers/Api/DeviceCommentController.php	DeviceCommentController::closedCommentsByDeviceId	right
 rconfig	96aec830f9e0	app/Http/Controllers/Api/TaskManualRunController.php	TaskManualRunController::logTheTask	right
 rconfig	96aec830f9e0	app/Http/Controllers/Connections/Telnet/Read.php	Read::getDataStream	right
 rconfig	96aec830f9e0	app/Http/Helpers.php	dir_size	right
+rconfig	96aec830f9e0	app/Http/Helpers.php	diskInfo	right
 rconfig	96aec830f9e0	app/Http/Helpers.php	download_path	right
 rconfig	96aec830f9e0	app/Http/Helpers.php	rconfig_app_path	right
 rconfig	96aec830f9e0	app/Http/Helpers.php	setPagePath	right
@@ -602,9 +723,11 @@ rconfig	96aec830f9e0	app/Models/Banner.php	Banner::getBanner	right
 rconfig	96aec830f9e0	app/Models/DeviceModel.php	DeviceModel::canBeDeleted	right
 rconfig	96aec830f9e0	app/Models/DeviceModel.php	DeviceModel::findByName	right
 rconfig	96aec830f9e0	app/Models/DeviceModel.php	DeviceModel::findByNameOrFail	right
+rconfig	96aec830f9e0	app/Models/DeviceModel.php	DeviceModel::scopeWithDeviceCount	right
 rconfig	96aec830f9e0	app/Models/NotificationDefault.php	NotificationDefault::setDefaultForChannel	right
 rconfig	96aec830f9e0	app/Traits/LogDataPurge.php	LogDataPurge::logWarning	right
 rconfig	96aec830f9e0	app/Traits/RespondsWithHttpStatus.php	RespondsWithHttpStatus::errorResponse	right
+rconfig	96aec830f9e0	app/Traits/RespondsWithHttpStatus.php	RespondsWithHttpStatus::errorResponseWithData	right
 relaticle	db2f0e9b5464	app/Filament/Concerns/HasBoardStageOrder.php	HasBoardStageOrder::authorizeCardMove	wrong
 relaticle	db2f0e9b5464	app/Filament/Concerns/HasBoardStageOrder.php	HasBoardStageOrder::persistCardMove	wrong
 relaticle	db2f0e9b5464	app/Filament/Tables/Concerns/CreatesTableAttribute.php	CreatesTableAttribute::createTableAttributeAction	wrong
@@ -625,8 +748,22 @@ roadmap	3a7c34d7dcc7	app/Http/Middleware/TrustHosts.php	TrustHosts::hosts	wrong
 roadmap	3a7c34d7dcc7	app/Models/User.php	User::canImpersonate	wrong
 roadmap	3a7c34d7dcc7	app/Providers/EventServiceProvider.php	EventServiceProvider::shouldDiscoverEvents	wrong
 roadmap	3a7c34d7dcc7	app/Traits/Sluggable.php	Sluggable::getRouteKeyName	wrong
+sendportal	f759dc848ec9	app/Models/Workspace.php	Workspace::detachUsersAndDestroy	right
+sendportal	f759dc848ec9	app/Repositories/WorkspacesRepository.php	WorkspacesRepository::workspacesForUser	right
 server	4e636245a2f7	build/psalm/StaticVarsTest.php	class StaticVarsTest	wrong
 server	4e636245a2f7	lib/public/Files/Template/Template.php	Template::setCustomPreviewUrl	right
+shaarli	8c1c402ab3fb	application/http/Url.php	Url::getHost	right
+shaarli	8c1c402ab3fb	application/legacy/LegacyUpdater.php	LegacyUpdater::updateMethodReorderDatastore	wrong
+shaarli	8c1c402ab3fb	application/legacy/LegacyUpdater.php	LegacyUpdater::updateMethodResetHistoryFile	wrong
+shaarli	8c1c402ab3fb	application/legacy/LegacyUpdater.php	LegacyUpdater::updateMethodVisibilitySession	wrong
+shaarli	8c1c402ab3fb	application/render/PageBuilder.php	PageBuilder::assignAll	right
+shaarli	8c1c402ab3fb	application/updater/Updater.php	Updater::readUpdates	right
+shaarli	8c1c402ab3fb	plugins/demo_plugin/demo_plugin.php	demo_dummy_translation	right
+shaarli	8c1c402ab3fb	plugins/isso/isso.php	isso_dummy_translation	right
+shaarli	8c1c402ab3fb	plugins/piwik/piwik.php	piwik_dummy_translation	right
+shaarli	8c1c402ab3fb	plugins/piwik/piwik.php	piwik_init	wrong
+shaarli	8c1c402ab3fb	plugins/pubsubhubbub/pubsubhubbub.php	pubsubhubbub_dummy_translation	right
+shaarli	8c1c402ab3fb	plugins/pubsubhubbub/pubsubhubbub.php	pubsubhubbub_init	wrong
 snipe-it	4e0fa4acbc02	app/Exceptions/UserDoestExistException.php	class UserDoestExistException	right
 snipe-it	4e0fa4acbc02	app/Http/Controllers/Auth/RegisterController.php	class RegisterController	right
 snipe-it	4e0fa4acbc02	app/Http/Controllers/Controller.php	Controller::getActivityReportClassAllowlist	right
@@ -636,18 +773,25 @@ snipe-it	4e0fa4acbc02	app/Models/Builders/UserQueryBuilder.php	UserQueryBuilder:
 speedtest-tracker	9c364322cf1b	app/Filament/Resources/ApiTokens/ApiTokenResource.php	ApiTokenResource::getTokenFormSchema	right
 speedtest-tracker	9c364322cf1b	app/Filament/Widgets/Concerns/HasChartFilters.php	HasChartFilters::getFilters	wrong
 speedtest-tracker	9c364322cf1b	app/Helpers/Number.php	Number::bitsToHuman	right
+symfony-demo	2057831c670e	src/Entity/Post.php	Post::removeComment	right
+symfony-demo	2057831c670e	src/Entity/Post.php	Post::removeTag	right
+symfony-demo	2057831c670e	src/Kernel.php	Kernel::getAllowedEnvs	wrong
 unopim	7ab846efd1e7	packages/Webkul/AdminApi/src/ApiDataSource.php	ApiDataSource::processRequestForSingleData	right
 unopim	7ab846efd1e7	packages/Webkul/Category/src/Repositories/CategoryRepository.php	CategoryRepository::getCategoryTreeWithoutDescendant	right
 unopim	7ab846efd1e7	packages/Webkul/Category/src/Repositories/CategoryRepository.php	CategoryRepository::setSameAttributeValueToAllLocale	right
+unopim	7ab846efd1e7	packages/Webkul/Core/src/Core.php	Core::channelTimeStamp	right
 unopim	7ab846efd1e7	packages/Webkul/Core/src/Core.php	Core::getCurrentChannelCode	right
 unopim	7ab846efd1e7	packages/Webkul/Core/src/Core.php	Core::getGuestCustomerGroup	right
 unopim	7ab846efd1e7	packages/Webkul/Core/src/Core.php	Core::getTaxCategoryById	right
 unopim	7ab846efd1e7	packages/Webkul/Core/src/Core.php	Core::taxRateAsIdentifier	right
 unopim	7ab846efd1e7	packages/Webkul/Core/src/Helpers/MediaContent.php	MediaContent::isInlineSafe	right
 unopim	7ab846efd1e7	packages/Webkul/Core/src/Traits/PDFHandler.php	PDFHandler::downloadPDF	right
+unopim	7ab846efd1e7	packages/Webkul/Core/src/Traits/PDFHandler.php	trait PDFHandler	right
+unopim	7ab846efd1e7	packages/Webkul/DataTransfer/src/Buffer/FileBuffer.php	FileBuffer::addToHeaders	right
 unopim	7ab846efd1e7	packages/Webkul/DataTransfer/src/Helpers/Exporters/AbstractExporter.php	AbstractExporter::getBufferFile	right
 unopim	7ab846efd1e7	packages/Webkul/DataTransfer/src/Helpers/Importers/Category/Importer.php	Importer::getLocalId	right
 unopim	7ab846efd1e7	packages/Webkul/DataTransfer/src/Helpers/Importers/Product/Importer.php	Importer::getSuperAttributeOptions	right
+unopim	7ab846efd1e7	packages/Webkul/DataTransfer/src/Helpers/Importers/Product/Importer.php	Importer::prepareImages	right
 unopim	7ab846efd1e7	packages/Webkul/Product/src/ProductVideo.php	ProductVideo::getVideos	right
 unopim	7ab846efd1e7	packages/Webkul/ProductPassport/src/Services/PassportReadinessService.php	PassportReadinessService::missingFor	right
 unopim	7ab846efd1e7	packages/Webkul/Webhook/src/Registry/EventRegistry.php	EventRegistry::forSelect	right

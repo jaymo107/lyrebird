@@ -1,7 +1,7 @@
 //! What a class holds, and what decides whether a method can move into a trait.
 
-pub mod frameworks;
 pub mod unused;
+pub mod vendor;
 
 use crate::unit::{Class, Method, fold};
 use std::collections::HashMap;
