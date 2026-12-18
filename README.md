@@ -151,7 +151,8 @@ Paste this into your project's `AGENTS.md` or `CLAUDE.md`:
 
 ```md
 Before finishing a change, run `lyrebird check <changed files> --root app`.
-If it finds a close match, reuse or extend that code instead of adding a copy.
+`exact` means the same code with different names: extend or call it instead of copying. `similar` and `related` are leads to read, not orders.
+It compares code with code, so it will not find a helper that already does the job in different words. Search for those yourself.
 After fixing a bug or changing behaviour, run `lyrebird check --changed --root app`, and update or consciously leave each copy it lists.
 Matches are facts, not instructions: leave code alone when the likeness is a coincidence.
 ```
@@ -256,6 +257,10 @@ Measured with version 0.1.0, before groups were ranked by what a merge would sav
 - **Not a replacement for reading:** all three runs without Lyrebird found a repeated image listing action that no run with it reported.
 - **Small test:** one project, one task, one model. It compares the suggestions, not finished refactors.
 
+### Agent adding a feature
+
+We gave Claude Sonnet 5.5 six feature requests in solidtime, each with something similar already in the code, 4 times with Lyrebird and 4 times without (48 runs). Lyrebird changed the outcome in 1 of 24 runs: told to run `check` on its new file, the agent saw an `exact` match to the Harvest importer and extended that instead of copying it. Agents already reused base classes and helpers without it in 16 of 16 runs on two of the tasks. Agents acted on `exact` matches only, never on `similar` ones. Handing the output back after the agent had finished changed the code in 2 of 9 cases. It added about 2 seconds and no cost per run. Small test: one project, one model.
+
 ### Finding edited copies
 
 These figures are for PHP.
@@ -292,7 +297,7 @@ The same for blocks of Vue template with at least 12 tags and attributes. Koel w
 
 ## What it won't find
 
-- The same behaviour written in a genuinely different way.
+- The same behaviour written in a genuinely different way. That includes a helper that already does what new code does by hand (a test agent wrote its own timezone check and never found the existing `TimezoneService::isValid`).
 - Copies of very short functions that have also been heavily edited.
 - It also can't tell you whether merging is a good idea. Two functions can look alike and have good reasons to stay apart.
 

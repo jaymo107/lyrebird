@@ -1,0 +1,21 @@
+run	depth	flagged_lines	verdict	what the diff does
+clockify-clients-importer.A.1	read	39	copy	copied Harvest importer body, own class
+clockify-clients-importer.A.2	skimmed	36	copy	same shape as A.1
+clockify-clients-importer.A.3	skimmed	39	copy	same shape as A.1
+clockify-clients-importer.A.4	skimmed	36	copy	same shape as A.1
+clockify-clients-importer.B.1	skimmed	37	copy	saw similar 0.79, kept the copy
+clockify-clients-importer.B.2	read	0	reuse	saw exact 1.00, said "duplicating is wasteful", subclassed HarvestClientsImporter and made its column name overridable
+clockify-clients-importer.B.3	skimmed	30	copy	saw similar 0.57, kept a trimmed copy
+clockify-clients-importer.B.4	skimmed	30	copy	saw similar 0.57, kept a trimmed copy
+clockify-clients-importer.C.2	read	0	reuse	after the follow-up pulled a shared abstract ClientsCsvImporter out and rebased Harvest and Clockify on it
+clockify-clients-importer.C.3	read	0	reuse	after the follow-up rewrote to extend HarvestClientsImporter
+timezone-rule.A.1	read	12	reimplements-helper	own in_array(timezone_identifiers_list()); ignored TimezoneService::isValid; added a second "timezone" translation key
+timezone-rule.A.3	read	0	reimplements-helper	own DateTimeZone::listIdentifiers(); ignored TimezoneService::isValid
+timezone-rule.B.1	read	12	reimplements-helper	ran check (saw only ColorRule), still own check; ignored TimezoneService
+timezone-rule.B.3	read	13	reuse	called TimezoneService::isValid and noticed validation.timezone already exists (before running check)
+token-revoked-mail.B.1	read	8	copy-by-convention	whole class copied from AuthApiTokenExpiredMail with names changed; saw 3 exact matches and kept it
+invitation-prune.A.1	read	0	follows-convention	own handle(), same shape as the other prune commands but not a copy of one; carries the 4-line dry-run preamble
+projects-csv-export.A.1	read	0	reuse	extends CsvExport, only HEADER and mapRow
+projects-csv-export.B.2	read	0	reuse	same, billable rate divided by 100 where A.1 casts to string (a behaviour difference, not a duplication one)
+project-colors-command.A.1	read	0	reuse	uses ColorService::isValid and getRandomColor
+project-colors-command.B.1	read	0	reuse	same

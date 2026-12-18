@@ -165,6 +165,18 @@ The first three are built. Left alone: Lexical in BookStack, and the twitter-tex
 
 After the change the default report drops from 21 to 10 groups on Firefly III, and Nextcloud's changes from one group to twelve, all in `apps/*/lib`. Group lists and order are otherwise the same on the tuned and held-back projects. Loose groups that shared code with the removed copies may gain or lose a member as rarity shifts (one Firefly III group went from 20 to 23 members), and `removable` changes by one line in about 50 groups.
 
+## Agent-in-the-loop test
+
+`spike/agent_reuse.py`, six feature requests in solidtime (`spike/agent_reuse_tasks.json`), Sonnet 5.5, 4 repeats, arms: no tool, told about `check`, and no tool plus the `check` output handed back once afterwards. Hand-read verdicts in `spike/agent_reuse_verdicts.tsv`.
+
+- Little effect. Tool arm: 1 of 24 runs changed (an `exact` match to the Harvest importer, so it extended that). Hand-back arm: code changed in 2 of 9 follow-ups. Four of six tasks left no room: agents already extend base classes and call helpers without help (16 of 16).
+- Only `exact` made agents act: 1 of 7 runs. `similar` 0 of 3, repeated statements 0 of 10. They ran `check` once, after writing the file, never before.
+- No paging problem: output was short (median 245 characters).
+- It cannot find a helper that does the job in different code: 7 of 8 runs wrote their own timezone check instead of calling `TimezoneService::isValid`.
+- Cost: about 2 seconds and 1 turn per run, no extra dollars. A hand-back follow-up costs $0.08 and is sent only when `check` has output.
+- The automatic count (added lines inside flagged functions) agreed with hand reading on 14 of 20 runs. It counts convention skeletons (a rule class shaped like another, a mail's `build`) as copies and misses reimplemented helpers.
+- Small: one project, one model, tasks written by us who knew the near-match.
+
 ## What the prototype taught
 
 1. **Near matching: overlapping token runs, not hashed subtrees.** Size-weighted subtree hashes found zero near matches in every app tried, because one edit changes every ancestor's hash. Runs of 5 tokens work.
@@ -305,7 +317,7 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 ## Next
 
 1. Paging: `scan --from 22` continues where the last page stopped.
-2. Agent-in-the-loop test: does an agent adding a feature reuse more code when it has `check`?
+2. ~~Agent-in-the-loop test~~ Done, see below. Open from it: cap the `statements xN` listing in `check <file>` at about 3 members plus "N more" (agents ignored it all 10 times it appeared, and it costs hundreds of characters); try one line saying what `exact` means.
 3. Python connector. Check: no changes outside `language.rs` and tests.
 4. A proper planter for TypeScript, so its recall can be compared with PHP's.
 5. A repeatable benchmark over pinned public projects: planted copies, hand labels and real merges, compared between two builds, so a change to matching shows at once whether it helped.
