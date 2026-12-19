@@ -1526,6 +1526,24 @@ fn frontend_tests_and_minified_files_are_skipped_unless_checked() {
     );
 }
 
+/// Compilers such as dart2js write short lines on average and a few enormous ones.
+#[test]
+fn a_file_with_one_enormous_line_counts_as_minified() {
+    for (length, files) in [(20_000, 2), (20_001, 1)] {
+        let dir = temp_dir(&format!("long-line-{length}"));
+        let table = format!("// {}\n", "x".repeat(length - 3));
+        write(
+            &dir,
+            "compiled.js",
+            &format!("{USE_QUEUE}{}{table}", "\n".repeat(200)),
+        );
+        write(&dir, "own.js", USE_QUEUE);
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(report["files"], files, "longest line {length}: {report}");
+    }
+}
+
 #[test]
 fn files_with_a_versioned_banner_or_in_a_locale_folder_are_skipped() {
     let dir = temp_dir("copied-in");

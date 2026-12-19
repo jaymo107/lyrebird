@@ -161,6 +161,8 @@ Signals tried, scored by dropping the flagged files from the saved groups, and b
 | "Generated" header | 0, 3 | 0 |
 | Linter ignore files | not usable: Firefly III's `.prettierignore` lists its own code |  |
 
+Since added: a line over 20,000 bytes (JS and TS). Nine dart2js builds in Invoice Ninja average 35 to 56 bytes a line, so the average passed them, and `scan` ran out of memory. It skips no file of the benchmark; in the `spike/corpus.json` projects it newly skips 20 files in 7 of them, all built, vendored or generated. PHP is left out: it has hand-written data lines of 89,000.
+
 The first three are built. Left alone: Lexical in BookStack, and the twitter-text port in Pixelfed (`app/Util/Lexer`, 16 of Pixelfed's 66 `unused` items), which only the `@license` tag finds. Not measured: "same file under `vendor/` or `node_modules/`", because none of the projects has them installed.
 
 After the change the default report drops from 21 to 10 groups on Firefly III, and Nextcloud's changes from one group to twelve, all in `apps/*/lib`. Group lists and order are otherwise the same on the tuned and held-back projects. Loose groups that shared code with the removed copies may gain or lose a member as rarity shifts (one Firefly III group went from 20 to 23 members), and `removable` changes by one line in about 50 groups.
@@ -231,7 +233,7 @@ struct Language {            // a connector is data, not behaviour
     called: &'static [ChildOf],           // (parent, field) where a variable is really a name
     named_by: &'static [ChildOf],         // (parent, field) that names a function held in a variable
     skipped_files: &'static [&'static str],
-    minified_line: Option<usize>,         // skip files whose average line is longer: committed build output
+    minified_line: Option<usize>,         // skip files whose average line is longer, or any line over 20,000 bytes: build output
     markup: bool,                         // priced as a component, not a function
     headers: &'static [&'static str],     // tags: part of an element, not one of its children
     fixed: &'static [&'static str],       // names the shape keeps: tags and attributes
