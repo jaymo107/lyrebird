@@ -171,7 +171,7 @@ pub fn reprice(groups: &mut Vec<Group>, classes: &[Class], files: &[String]) {
                 start: method.lines.0,
                 end: method.lines.1,
                 name: method.name.clone(),
-                bytes: (0, 0),
+                bytes: method.bytes,
                 unused: false,
             })
             .collect();
@@ -185,6 +185,8 @@ pub fn reprice(groups: &mut Vec<Group>, classes: &[Class], files: &[String]) {
         }
         let (saved, cost, lines) = classes.price(&holders, &methods);
         traits.push((saved >= cost + LEAST_SAVING).then(|| Group {
+            id: String::new(),
+            dismissed: false,
             kind: Kind::Functions,
             tier: Tier::Exact,
             evidence: f64::MAX,

@@ -1,11 +1,15 @@
 use crate::component::Files;
 use crate::matching::{Group, Kind, Member, Tier, saved_lines, saved_with_deletions};
+use crate::unit;
 use crate::unused::{Found, Unused};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
+use std::io::ErrorKind;
+use std::path::Path;
 
 pub const MEMBER_CAP: usize = 8;
+pub const DISMISSED: &str = ".lyrebird-dismissed";
 const NOTE_RESERVE: usize = 240;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DIFFERENCES_SHOWN: usize = 3;
@@ -43,7 +47,7 @@ pub fn credited(groups: &[Group]) -> Vec<f64> {
     groups
         .iter()
         .map(|group| {
-            if group.removable == 0 || group.apart.is_some() {
+            if group.dismissed || group.removable == 0 || group.apart.is_some() {
                 return 0.0;
             }
             let lines: HashSet<(&str, usize)> = group
@@ -209,7 +213,79 @@ pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group))
     });
 }
 
+/// Names a group by the code of its copies, so that moving them or renaming their files keeps it.
+pub fn identify(group: &mut Group, sources: &mut Files) {
+    let markup = group.kind.is_markup();
+    // A component's members mix template and script, so it is named by the groups it came from.
+    let mut hashes: Vec<u64> = match group.kind {
+        Kind::Components => group
+            .parts
+            .iter_mut()
+            .map(|part| {
+                identify(part, sources);
+                u64::from_str_radix(&part.id, 16).expect("identify writes hex")
+            })
+            .collect(),
+        _ => group
+            .members
+            .iter()
+            .map(|member| sources.fingerprint(member, markup))
+            .collect(),
+    };
+    hashes.sort_unstable();
+    let hash = unit::fold(unit::SEED, hashes);
+    group.id = format!("{:08x}", (hash ^ (hash >> 32)) as u32);
+}
+
+fn dismissal_file(path: &Path) -> Result<String, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+    }
+}
+
+fn first_words(text: &str) -> HashSet<&str> {
+    text.lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .collect()
+}
+
+/// The ids left alone under `root`. The rest of each line is a note.
+pub fn dismissed(root: &Path) -> HashSet<String> {
+    let text = dismissal_file(&root.join(DISMISSED)).unwrap_or_else(|error| {
+        eprintln!("warning: {error}");
+        String::new()
+    });
+    first_words(&text).into_iter().map(str::to_string).collect()
+}
+
+pub fn dismiss(root: &Path, ids: &[String]) -> Result<(), String> {
+    let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    if let Some(bad) = ids.iter().find(|id| id.len() != 8 || !id.bytes().all(hex)) {
+        return Err(format!("{bad} is not a group id, as `scan` prints it"));
+    }
+    let path = root.join(DISMISSED);
+    let text = dismissal_file(&path)?;
+    let mut known = first_words(&text);
+    let mut added: String = ids
+        .iter()
+        .filter(|id| known.insert(id))
+        .map(|id| format!("{id}\n"))
+        .collect();
+    if !text.is_empty() && !text.ends_with('\n') {
+        added.insert(0, '\n');
+    }
+    std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(&path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, added.as_bytes()))
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
 pub fn describe(group: &mut Group, sources: &mut Files) {
+    identify(group, sources);
     if group.kind == Kind::Components {
         for part in &mut group.parts {
             describe(part, sources);
@@ -277,7 +353,8 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
         .apart
         .map_or_else(String::new, |reason| format!(" ({})", reason.name()));
     let mut out = format!(
-        "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}{advice}{apart}\n",
+        "[{number} {}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}{advice}{apart}\n",
+        group.id,
         group.kind.name(),
         match group.kind {
             Kind::Components => group.files().len(),
@@ -358,26 +435,44 @@ pub fn text(
     sources: &mut Files,
     budget: Option<usize>,
     more: Option<(Tier, usize)>,
-) -> String {
+    from: usize,
+) -> Result<String, String> {
     let credits = credited(&report.groups);
     let removable = lines_saved(credits.iter().copied());
     let mut out = format!(
         "# lyrebird {VERSION} scan {}: {} functions, {} groups, ~{removable} removable lines\n",
         report.root,
         report.functions,
-        report.groups.len()
+        report
+            .groups
+            .iter()
+            .filter(|group| !group.dismissed)
+            .count()
     );
+    let hidden = report.groups.iter().filter(|group| group.dismissed).count();
+    let hidden_note = match hidden {
+        0 => String::new(),
+        1 => format!("# 1 dismissed group hidden ({DISMISSED})\n"),
+        _ => format!("# {hidden} dismissed groups hidden ({DISMISSED})\n"),
+    };
     let mut left: Vec<f64> = Vec::new();
     let mut saving_nothing = 0;
     let mut kept_apart = 0;
+    // A dismissed group keeps its number, so that dismissing one does not move the next page.
+    let mut number = 0;
     let mut listed = 0;
+    let mut next = from;
     for (group, credit) in report.groups.iter_mut().zip(credits) {
         if budget.is_some() && group.apart.is_some() {
-            kept_apart += 1;
+            kept_apart += usize::from(!group.dismissed);
             continue;
         }
         if budget.is_some() && !group.worth_listing() {
-            saving_nothing += 1;
+            saving_nothing += usize::from(!group.dismissed);
+            continue;
+        }
+        number += 1;
+        if group.dismissed || number < from {
             continue;
         }
         if !left.is_empty() {
@@ -386,7 +481,7 @@ pub fn text(
         }
         describe(group, sources);
         let mut entry = block(
-            listed + 1,
+            number,
             group,
             if budget.is_some() {
                 MEMBER_CAP
@@ -397,18 +492,28 @@ pub fn text(
         if group.tier == Tier::Related && !out.contains("# related") {
             entry = format!("# related: weaker matches, ordered by shared evidence\n{entry}");
         }
-        if budget.is_some_and(|limit| out.len() + entry.len() + NOTE_RESERVE > limit) {
+        let reserve = NOTE_RESERVE + hidden_note.len();
+        if budget.is_some_and(|limit| out.len() + entry.len() + reserve > limit) {
+            next = number;
             left.push(credit);
             continue;
         }
         out.push_str(&entry);
         listed += 1;
     }
+    if from > 1 && from > number {
+        return Err(format!("--from {from} is past the last group ({number})"));
+    }
     if !left.is_empty() {
         let lines = lines_saved(left.iter().copied());
+        // A page too small for one group would only point at itself.
+        let onwards = match listed {
+            0 => "use --all or a larger --budget".to_string(),
+            _ => format!("next: --from {next}, or --all"),
+        };
         writeln!(
             out,
-            "# omitted {} groups (~{lines} removable lines); use --all or a larger --budget",
+            "# omitted {} groups (~{lines} removable lines); {onwards}",
             left.len()
         )
         .expect("writing to a String");
@@ -432,11 +537,12 @@ pub fn text(
         )
         .expect("writing to a String");
     }
+    out.push_str(&hidden_note);
     if let Some((next, count)) = more.filter(|m| m.1 > 0) {
         writeln!(out, "{count} more groups with --level {}", next.name())
             .expect("writing to a String");
     }
-    out
+    Ok(out)
 }
 
 pub fn unused_text(root: &str, found: &Found, budget: Option<usize>) -> String {

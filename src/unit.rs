@@ -53,6 +53,7 @@ pub struct Class {
 pub struct Method {
     pub name: String,
     pub lines: (usize, usize),
+    pub bytes: (usize, usize),
     /// Equal for methods with the same code; `None` when the method cannot be moved.
     pub identity: Option<u64>,
     pub modifiers: String,
@@ -84,11 +85,10 @@ struct Tokens {
 }
 
 fn hash(language: &Language, text: &str) -> u64 {
-    fold(
-        0xcbf29ce484222325 ^ language.id,
-        text.bytes().map(u64::from),
-    )
+    fold(SEED ^ language.id, text.bytes().map(u64::from))
 }
+
+pub const SEED: u64 = 0xcbf29ce484222325;
 
 pub fn fold(seed: u64, values: impl IntoIterator<Item = u64>) -> u64 {
     values
@@ -501,13 +501,16 @@ pub struct Leaf {
     pub text: String,
 }
 
-pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
+/// Also returns the source with its comments blanked, so that a file is parsed once.
+pub fn leaves(language: &Language, source: &[u8]) -> (Vec<Leaf>, Vec<u8>) {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let mut found = Vec::new();
+    let mut code = source.to_vec();
     if let Some(tree) = parser.parse((language.prepare)(source), None) {
+        blank(language, tree.root_node(), &mut code);
         collect_leaves(
             language,
             tree.root_node(),
@@ -518,7 +521,7 @@ pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
             &mut found,
         );
     }
-    found
+    (found, code)
 }
 
 fn collect_leaves(

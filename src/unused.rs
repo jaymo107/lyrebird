@@ -1,7 +1,7 @@
 //! `unused`: classes, functions and methods whose name is written nowhere else in the repository.
 
 use crate::language::{self, Declarations, Declared, DeclaredClass, Language, Vendor};
-use crate::{changed::git, discover, in_parallel, on_threads, read, unit};
+use crate::{changed::git, discover, in_parallel, on_threads, read, report, unit};
 use ignore::WalkBuilder;
 use serde::Serialize;
 use std::borrow::Cow;
@@ -336,7 +336,8 @@ fn text_files(languages: &[Language], top: &Path) -> Result<Vec<String>, String>
     let mut files: Vec<String> = listed
         .split(|byte| *byte == 0)
         .map(|name| String::from_utf8_lossy(name).into_owned())
-        .filter(|name| !dependency(name))
+        // A note on why a group was dismissed refers to nothing.
+        .filter(|name| !dependency(name) && !name.ends_with(report::DISMISSED))
         .collect();
     files.sort_unstable();
     files.dedup();

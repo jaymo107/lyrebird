@@ -33,14 +33,14 @@ lyrebird scan app
 ```
 
 ```
-[1] statements x3, 15 lines each, ~23 removable, sim 1.00, differs: $subtotal|$sum; $discount|$rebate; $lines|$rows
+[1 6eaf2d42] statements x3, 15 lines each, ~23 removable, sim 1.00, differs: $subtotal|$sum; $discount|$rebate; $lines|$rows
   pairs/Bigger.php:19-33 importAndTotal
   pairs/Invoice.php:9-23 calculateTotals
   pairs/RenamedValues.php:9-23 calculateTotals
-[2] functions x2, 15 lines each, ~15 removable, sim 1.00, differs: Consignment|Shipment; $consignment|$shipment; getWeight|mass
+[2 439dbe99] functions x2, 15 lines each, ~15 removable, sim 1.00, differs: Consignment|Shipment; $consignment|$shipment; getWeight|mass
   pairs/Parcel.php:7-21 priceFor
   pairs/RenamedSymbols.php:7-21 costOf
-[3] statements x2, 12 lines each, ~6 removable, sim 1.00, identical
+[3 c4788500] statements x2, 12 lines each, ~6 removable, sim 1.00, identical
   passage/Brew.php:9-20 execute
   passage/Craft.php:9-20 execute
 ```
@@ -62,7 +62,7 @@ Where functions differ in structure, only the statements every copy shares are c
 PHP methods that are identical in several classes are priced as one trait that each of those classes uses, and methods held by the same classes go into the same trait. As with templates, a trait that would save fewer than five lines counts as saving nothing:
 
 ```
-[9] functions x42, 6 lines each, ~182 removable, sim 1.00, identical, move into a trait used by 42 classes
+[9 b07d5a1e] functions x42, 6 lines each, ~182 removable, sim 1.00, identical, move into a trait used by 42 classes
 ```
 
 It is only said when the syntax shows the move is safe: the copies have the same visibility and are all static or all not, their class names resolve to the same imports, no class already gets the method from a trait, and none is a constructor or an Eloquent relationship. It cannot see a framework that loads every file in a folder, so put the trait somewhere like a `Concerns` folder and run your tests and static analysis afterwards.
@@ -70,7 +70,7 @@ It is only said when the syntax shows the move is safe: the copies have the same
 In Vue templates, `elements` are whole blocks that match and `siblings` are repeated neighbours inside blocks that otherwise differ. When the same files share both template and script, they are listed once as `components`, with the line range of each part:
 
 ```
-[8] components x2, 154 lines each, ~120 removable, sim 1.00, template identical, script identical
+[8 4f9c02d7] components x2, 154 lines each, ~120 removable, sim 1.00, template identical, script identical
   assets/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159 <script>
   assets/js/components/presenter/PhotoAlbumPresenter.vue:1-92 <template>, 98-159 <script>
 ```
@@ -83,8 +83,21 @@ The saving for a template takes off the cost of the new component: its file, its
 | `--level exact\|similar\|related` | How loose a match may be (see below) |
 | `--budget 8000` | Maximum characters of output |
 | `--all` | Show everything |
+| `--from 22` | Start the listing at group 22, as a report cut short by the budget suggests; keep your other options |
 | `--json` | Full report for scripts and for `compare` |
 | `--no-unused` | Do not mark copies that nothing refers to (below); saves the extra read |
+
+A report that does not fit the budget ends with the next command to run, such as `next: --from 22, or --all`. The numbers belong to the options you gave, so keep them: `--all` also numbers the groups that are otherwise only counted. `--from` does not work with `--json`.
+
+### Leave a group alone
+
+```sh
+lyrebird dismiss 6eaf2d42 --root app
+```
+
+Each group's header starts with its number and its id: `[1 6eaf2d42]`, and `id` in `--json`. `dismiss` adds the id to `.lyrebird-dismissed` in the folder you scan, and `scan` leaves that group out of the list and the totals from then on. Commit the file to share it. It is one id a line, with any note after it; delete the line to bring the group back.
+
+The id comes from the code of the copies. Moving lines, renaming or moving a file, comments and most reformatting keep it. Changing the code of a copy, or adding or removing one, gives a new id, and the group comes back. Dismissing a group does not renumber the others, so `--from` still lands where it did. `check` and `unused` do not read the file, and names written in it do not count as used.
 
 ### Is there already something like this?
 
@@ -126,7 +139,7 @@ Util/HtmlContentFilter.php:174-182 HtmlContentFilter::removeScriptsFromDocument
 
 It lists PHP classes, traits, interfaces, enums, methods and functions whose name is written nowhere else in the repository, longest first. A class on the list includes its methods. It reads PHP only for now, and needs Git.
 
-The check is generous on purpose. A mention in any file Git tracks or would add counts: code, tests, strings, Blade, YAML, JSON. `user-card`, `user_card` and `UserCard` are the same name, comments do not count, and the top-level `vendor/` folder is left out. It also leaves alone what something may call without naming it: accessors of a property, a getter a Twig template reads as a property, names a file builds from a string, classes built on anything else from a dependency, a method that shares a word with a trait its class uses which is not installed (`shouldBeSearchable` and `Searchable`), and folders such as `database/`, `config/` and `Listeners/`. For classes it also leaves alone commands, policies, tests, anything with an attribute, folders or namespaces the code searches, and families of classes that nothing names. If `vendor/` is installed, `unused` reads it, so a method the dependency declares counts as called and one it does not declare is listed; without it, a class built directly on a dependency is left alone.
+The check is generous on purpose. A mention in any file Git tracks or would add counts: code, tests, strings, Blade, YAML, JSON. `user-card`, `user_card` and `UserCard` are the same name, comments do not count, and the top-level `vendor/` folder and `.lyrebird-dismissed` are left out. It also leaves alone what something may call without naming it: accessors of a property, a getter a Twig template reads as a property, names a file builds from a string, classes built on anything else from a dependency, a method that shares a word with a trait its class uses which is not installed (`shouldBeSearchable` and `Searchable`), and folders such as `database/`, `config/` and `Listeners/`. For classes it also leaves alone commands, policies, tests, anything with an attribute, folders or namespaces the code searches, and families of classes that nothing names. If `vendor/` is installed, `unused` reads it, so a method the dependency declares counts as called and one it does not declare is listed; without it, a class built directly on a dependency is left alone.
 
 **It is not a list of code that is safe to delete.** Plugins, modules and other repositories may call these, and Lyrebird cannot see them. Items under `lib/public`, `modules/` and `extensions/` are marked `(may be called from outside)`, and a Composer library (`"type": "library"`, or a named package with no `type`) gets a warning. With `vendor/` installed (or the folder `composer.json` names as `vendor-dir`) it reads that to learn what the frameworks call, so there is no list to go out of date; without it, anything built directly on an outside parent is left alone. Under your own base class, such as a `BaseModel`, a public method is left alone only if the rest of its name is read through `->` or `::` somewhere (`->onSale` for `scopeOnSale`, `->payment_label` for `getPaymentLabelAttribute`), has four letters or more, and is not the name of something the repository declares. A hook that another repository calls, or a route name built at run time, can still be listed although it is called. Check before you delete.
 
@@ -157,7 +170,7 @@ Start strict, then loosen when you run out of useful results.
 
 ### Exit codes
 
-`0` fine, `1` `check --fail` found a match (with `--changed`, one that still has the old code), `2` Lyrebird could not run (bad path, invalid report, or `unused` outside Git).
+`0` fine, `1` `check --fail` found a match (with `--changed`, one that still has the old code), `2` Lyrebird could not run (bad path, invalid report, bad group id, `--from` past the last group, or `unused` outside Git).
 
 ## For AI agents
 
@@ -351,7 +364,8 @@ flowchart TD
     A --> D["Rank and drop repeats. Where functions differ in structure,<br/>count only the statements every copy shares"]
     D --> J["Join template and script groups<br/>from the same files, and rank again"]
     J --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside),<br/>price them as deleted and rank again"]
-    U --> O["Short text report, or --json"]
+    U --> I["Give each group an id from its code;<br/>hide the ids in .lyrebird-dismissed"]
+    I --> O["Short text report from --from N, or --json"]
 ```
 
 ### `check <files>`

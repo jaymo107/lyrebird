@@ -16,6 +16,7 @@ use matching::{Apart, Group, Kind, Match, Matcher, Member, Tier, set_apart, stat
 use report::Report;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -60,12 +61,24 @@ enum Command {
         all: bool,
         #[arg(long)]
         json: bool,
+        /// Start the listing at this group
+        #[arg(long, default_value = "1", conflicts_with = "json")]
+        from: NonZeroUsize,
         /// How loose a match may be
         #[arg(long, value_enum, default_value = "similar")]
         level: Tier,
         /// Do not mark copies that nothing refers to (saves reading the whole repository again)
         #[arg(long)]
         no_unused: bool,
+    },
+    /// Leave this group out of `scan` from now on
+    Dismiss {
+        /// Group ids, as `scan` prints them
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// The folder you scan
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
     },
     /// Is there already something like this?
     Check {
@@ -309,6 +322,7 @@ fn scan(
     only: Option<String>,
     budget: Option<usize>,
     json: bool,
+    from: usize,
     level: Tier,
     mark_unused: bool,
 ) -> Result<(), String> {
@@ -329,6 +343,7 @@ fn scan(
         language::for_path(&languages, Path::new(path))
             .any(|language| language.declarations.is_some())
     };
+    let dismissed = report::dismissed(&root);
     let mut sources = Files::new(&root, &languages);
     // The unused pass reads the whole repository again, so it runs while the matching does.
     let (groups, more) = std::thread::scope(|scope| {
@@ -346,6 +361,14 @@ fn scan(
             if let Some(only) = &only {
                 groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
             }
+            // Naming a group reads its files, so only listed groups are named when none are hidden.
+            if !dismissed.is_empty() {
+                sources.load_all(&groups);
+                for group in &mut groups {
+                    report::identify(group, &mut sources);
+                    group.dismissed = dismissed.contains(&group.id);
+                }
+            }
             groups
         };
         let mut groups = build(level);
@@ -355,7 +378,9 @@ fn scan(
                 build(next)
                     .iter()
                     .filter(|group| {
-                        group.tier == next && (budget.is_none() || group.worth_listing())
+                        group.tier == next
+                            && !group.dismissed
+                            && (budget.is_none() || group.worth_listing())
                     })
                     .count(),
             )
@@ -376,6 +401,8 @@ fn scan(
         groups,
     };
     if json {
+        report.groups.retain(|group| !group.dismissed);
+        sources.load_all(&report.groups);
         report
             .groups
             .iter_mut()
@@ -385,7 +412,10 @@ fn scan(
             serde_json::to_string(&report).expect("report serializes")
         );
     } else {
-        output!("{}", report::text(&mut report, &mut sources, budget, more));
+        output!(
+            "{}",
+            report::text(&mut report, &mut sources, budget, more, from)?
+        );
     }
     Ok(())
 }
@@ -552,6 +582,7 @@ fn run(command: Command) -> Result<ExitCode, String> {
             budget,
             all,
             json,
+            from,
             level,
             no_unused,
         } => scan(
@@ -559,9 +590,11 @@ fn run(command: Command) -> Result<ExitCode, String> {
             only,
             (!all).then_some(budget),
             json,
+            from.get(),
             level,
             !no_unused,
         )?,
+        Command::Dismiss { ids, root } => report::dismiss(&root, &ids)?,
         Command::Check {
             files,
             changed,

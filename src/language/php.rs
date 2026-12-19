@@ -188,6 +188,7 @@ fn method(node: Node, source: &[u8], scope: &Scope) -> Option<Method> {
     Some(Method {
         name: name.to_string(),
         lines: (node.start_position().row + 1, node.end_position().row + 1),
+        bytes: (node.start_byte(), node.end_byte()),
         identity: movable.then(|| fold(0, facts.tokens)),
         modifiers: modifiers.join(" "),
         refers_to: facts.refers_to,
