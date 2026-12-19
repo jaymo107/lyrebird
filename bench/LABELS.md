@@ -9,7 +9,7 @@ A second model, shown the rule but not the labels, checks a random sample of eac
 | First 80 groups | | | 32 (4 random per project) | 3, all close calls |
 | 185 items added with the Vue and TypeScript projects | Claude Sonnet 5.5 | Claude Opus 5.5 | 63 (up to 4 random per project) | 11, 5 of them close calls |
 
-**Read the second pass's `act` labels as generous.** In its sample the second judge overturned 10 of the first judge's 32 `act` verdicts and 1 of its 29 `not`. The 122 items outside the sample keep the first judge's answer.
+A person then ruled on those 11. A blind second opinion from Claude Opus 5.5, given their principles and not their answers, agreed on 8 of the 10 they had decided, and its answer was taken on those they differed on or left open. The final answers match the first judge on 6 of 11 and the second on 5, so the rule below was rewritten. The first judge's `act` was wrong on 5 of 10; **labels made under the old rule, which is all the others, are not yet reliable.**
 
 ## The rule
 
@@ -19,16 +19,19 @@ Judge the group as listed, after reading every copy (at least three when there a
 
 1. The copies do the same job, not only have the same shape.
 2. One shared piece (function, trait, parent method, component, data-driven loop) can take over the copies, or the large part they share, or a copy can simply be deleted.
-3. The code gets shorter overall after paying for the shared piece and the calls to it: by about 10 lines or more, or by anything when a copy is just deleted.
-4. The result is at least as easy to read: no more than about three differences to pass in, and no flags that switch whole branches on and off.
+3. The code gets shorter after paying for the shared piece and the calls to it. A small saving counts when the change is easy to undo and follows how the code around it is written.
+4. It needs no new flag or branch. Only the parts that are the same move into the shared piece; the differences stay with the caller as content, values or functions. The identical part must be worth extracting by itself.
+5. It follows the project's own habits. Where a framework lets code be written or left out, do what the project mostly does.
+6. The result is at least as easy to read, with no more than about three differences to pass in.
 
 **not**: anything else. In particular:
 
 - The same shape with a different meaning.
 - Code the framework wants written out: relationship declarations, validation rule arrays, resource field lists, route or option tables.
-- Code that must stay apart: database migrations, translations, generated or vendored files, copies kept for compatibility. Code taken from elsewhere that the project now edits as its own counts as its own. Separately shipped packages of one repository count as apart only when there is no common dependency the shared piece could live in.
+- Generated code, including components a UI library's tool wrote into the project, even if edited since. A merge is only possible if hand-written copies can use the generated one unchanged.
+- Code that must stay apart: database migrations, translations, vendored files, copies kept for compatibility. Code taken from elsewhere that the project now edits as its own counts as its own. Separately shipped packages of one repository count as apart only when there is no common dependency the shared piece could live in.
 
-When only part of a group passes (say two of five copies), label **act** if that part alone passes rule 3.
+When only part of a group passes (say two of five copies), label **act** if that part alone passes.
 
 ## Judging new groups
 

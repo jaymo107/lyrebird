@@ -4,6 +4,11 @@ A Rust command-line tool that finds similar and duplicated code.
 
 **The goal, and the yardstick for every judgement:** find code that can be safely deleted, or that is duplicated or semantically similar, so AI agents can refactor a codebase and make it less complex and simpler. Merging is not automatically simpler: a suggestion only counts if the result is shorter and at least as easy to read.
 
+- Branches add complexity, so prefer changes that remove conditions.
+- Extract only the parts that are the same, and leave the differences with the caller as content, values or functions. Never add a flag or branch to make copies fit.
+- Never change generated code.
+- Follow the conventions of the project and its framework.
+
 `README.md` covers usage; `docs/plan.md` covers the design, the measurements behind it and what comes next. Read the plan before changing how matching works.
 
 ## Commands
@@ -35,6 +40,7 @@ Functions with the same shape are collapsed into one class before any comparing.
 
 ## Rules
 
+- A change to what a command does, or the order of its steps, updates its diagram under "How it works" and its section in `README.md`, in the same change.
 - No AI calls and no network access in the tool.
 - Same input, same output, byte for byte. Sort anything that came out of a `HashMap`.
 - Text output is read by agents and costs them tokens, so every line has to earn its place.
