@@ -313,13 +313,77 @@ By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.s
 
 ## How it works
 
-1. Each file is parsed into a syntax tree with [tree-sitter](https://tree-sitter.github.io).
-2. Every function is turned into two lists of tokens: one with all names blanked (its shape), one with names kept.
-3. Functions match when they share enough short runs of tokens. Rare runs count for more than everyday boilerplate.
-4. Repeated runs of statements are found the same way, inside functions that otherwise differ.
-5. Matches are grouped, repeats are dropped, and the groups are ranked.
+Nothing is sent anywhere and no AI is involved: each command reads your files and counts.
+
+### Reading the code
+
+`scan` and `check` start the same way.
+
+```mermaid
+flowchart LR
+    A["Find source files<br/>skips ignored, vendored<br/>and minified files"] --> B["Parse each one<br/>with tree-sitter"]
+    B --> C["Cut into functions<br/>and blocks of statements<br/>(templates: elements)"]
+    C --> D["Keep two token lists:<br/>shape, names blanked<br/>and names kept"]
+```
+
+### `scan`
+
+```mermaid
+flowchart TD
+    R["Read the code"] --> F["Put functions of the same shape together,<br/>then compare those sharing short runs of tokens<br/>(rare runs count for more)"]
+    R --> S["Find repeated runs of statements<br/>and of template elements"]
+    F --> P["Group them: exact, similar or related<br/>and estimate the lines a merge would save"]
+    S --> P
+    P --> D["Rank, drop repeats, join template<br/>and script groups from the same files"]
+    D --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside)"]
+    U --> O["Short text report, or --json"]
+```
+
+### `check <files>`
+
+```mermaid
+flowchart TD
+    R["Read your files and everything under --root"] --> M["For each of your functions,<br/>find up to 3 closest matches"]
+    R --> S["Find repeated statements<br/>that include your files"]
+    M --> O["List them<br/>--fail exits 1"]
+    S --> O
+```
+
+### `check --changed`
+
+```mermaid
+flowchart TD
+    G["git diff against where BASE and your branch meet<br/>(default: the last commit)"] --> R["Read the code with your changed files<br/>as they were before the edit"]
+    R --> T["Take each function you edited"]
+    T --> S["Find similar functions you did not edit"]
+    S --> H{"Do they still have a line you replaced,<br/>or lack one you added?"}
+    H -->|yes| Y["Name the copy and the line"]
+    H -->|no| W["Name one or two similar functions,<br/>or none if there are more"]
+```
+
+### `unused` (PHP)
+
+```mermaid
+flowchart TD
+    D["List the classes, functions and methods<br/>your code declares"] --> V["Read the vendor/ packages they build on,<br/>to learn what a framework calls by name"]
+    V --> C["Count each name in every text file Git lists,<br/>comments aside"]
+    C --> W{"Written only where declared,<br/>and not called by convention?"}
+    W -->|yes| L["List it, saying if it may be<br/>called from outside"]
+    W -->|no| K["Leave it out"]
+```
+
+### `compare`
+
+```mermaid
+flowchart LR
+    A["before.json"] --> V["Same version<br/>and level?"]
+    B["after.json"] --> V
+    V --> D["Groups, members and removable lines:<br/>before -> after"]
+```
 
 Vue templates are compared separately from scripts, so adding templates does not change which functions match.
+
+### Languages
 
 Each language is a block of settings in [src/language.rs](src/language.rs).
 

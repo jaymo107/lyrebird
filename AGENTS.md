@@ -35,6 +35,7 @@ Functions with the same shape are collapsed into one class before any comparing.
 
 ## Rules
 
+- A change to what a command does, or the order of its steps, updates its diagram under "How it works" and its section in `README.md`, in the same change.
 - No AI calls and no network access in the tool.
 - Same input, same output, byte for byte. Sort anything that came out of a `HashMap`.
 - Text output is read by agents and costs them tokens, so every line has to earn its place.
