@@ -85,6 +85,8 @@ pub struct Language {
     pub blocks: &'static [&'static str],
     pub variables: &'static [&'static str],
     pub literals: &'static [&'static str],
+    /// Text a formatter may re-wrap, where one space means the same as many.
+    pub reflowed: &'static [&'static str],
     pub names: &'static [&'static str],
     pub ignored: &'static [&'static str],
     pub comments: &'static [&'static str],
@@ -219,6 +221,7 @@ fn php() -> Language {
             "integer",
             "float",
         ],
+        reflowed: &["text"],
         names: &["name", "qualified_name"],
         ignored: &[
             "comment",
@@ -289,6 +292,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
             "shorthand_property_identifier_pattern",
         ],
         literals: &["string", "template_string", "number", "regex", "jsx_text"],
+        reflowed: &["jsx_text"],
         names: &[
             "property_identifier",
             "private_property_identifier",

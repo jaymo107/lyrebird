@@ -192,6 +192,7 @@ pub fn templates() -> Language {
         blocks: &["element"],
         variables: &[],
         literals: &[],
+        reflowed: &["text", "attribute_value"],
         names: &["quoted_attribute_value", "attribute_value", "text"],
         ignored: &["erroneous_end_tag"],
         comments: &["comment"],

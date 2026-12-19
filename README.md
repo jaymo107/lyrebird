@@ -97,7 +97,7 @@ lyrebird dismiss 6eaf2d42 --root app
 
 Each group's header starts with its number and its id: `[1 6eaf2d42]`, and `id` in `--json`. `dismiss` adds the id to `.lyrebird-dismissed` in the folder you scan, and `scan` leaves that group out of the list and the totals from then on. Commit the file to share it. It is one id a line, with any note after it; delete the line to bring the group back.
 
-The id comes from the code of the copies. Moving lines, renaming or moving a file, comments and most reformatting keep it. Changing the code of a copy, or adding or removing one, gives a new id, and the group comes back. Dismissing a group does not renumber the others, so `--from` still lands where it did. `check` and `unused` do not read the file, and names written in it do not count as used.
+The id comes from the code of the copies. Moving lines, renaming or moving a file, comments and most reformatting keep it; spaces inside strings and text are part of the code. Changing the code of a copy, or adding or removing one, gives a new id, and the group comes back. Dismissing a group does not renumber the others, so `--from` still lands where it did. `check` and `unused` do not read the file, and names written in it do not count as used.
 
 ### Is there already something like this?
 

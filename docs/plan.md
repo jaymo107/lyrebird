@@ -361,6 +361,6 @@ Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read 
 
 Later, all without AI:
 - **Roll-ups.** Classes or folders that share several groups, shown as one line (`Actions/Orders <-> Actions/Refunds: 6 groups`), so related findings read as one refactor. Built from the groups, not a separate folder-level match, which would miss duplicates across folders.
-- ~~**Dismissals.**~~ Done: `lyrebird dismiss <id>`. The id is a hash of the copies' code without comments or layout, not of the parser's word tokens, which leave out operators. Not yet for `unused` items or `check` matches.
+- ~~**Dismissals.**~~ Done: `lyrebird dismiss <id>`. The id is a hash of the copies' tokens, operators included and comments and layout not; spaces inside strings and text count. Not yet for `unused` items or `check` matches.
 
 Left out for now: AI filtering of results, embeddings, caching, CI templates, visual map.

@@ -18,7 +18,7 @@ const ALIGNED_AT_MOST: usize = 4_000_000;
 
 struct File {
     source: Vec<u8>,
-    code: Vec<u8>,
+    tokens: unit::Placed,
     imports: Vec<Import>,
     leaves: Vec<Leaf>,
 }
@@ -51,10 +51,10 @@ impl<'a> Files<'a> {
     fn read(&self, path: &str, markup: bool) -> File {
         let source = std::fs::read(self.root.join(path)).unwrap_or_default();
         let language = self.language(path, markup);
-        let (leaves, code) = unit::leaves(language, &source);
+        let (leaves, tokens) = unit::leaves(language, &source);
         File {
             leaves,
-            code,
+            tokens,
             imports: (language.imports)(&String::from_utf8_lossy(&source)),
             source,
         }
@@ -113,13 +113,13 @@ impl<'a> Files<'a> {
         parts
     }
 
-    /// A hash of a member's code, leaving out comments and layout.
+    /// A hash of a member's tokens, which comments and layout are no part of.
     pub fn fingerprint(&mut self, member: &Member, markup: bool) -> u64 {
         self.load(std::slice::from_ref(member), markup);
-        let code = &self.files[usize::from(markup)][&member.path].code;
-        let own = code.get(member.bytes.0..member.bytes.1).unwrap_or_default();
-        let written = own.iter().filter(|byte| !byte.is_ascii_whitespace());
-        unit::fold(unit::SEED, written.map(|&byte| u64::from(byte)))
+        let tokens = &self.files[usize::from(markup)][&member.path].tokens;
+        let from = tokens.partition_point(|token| token.0 < member.bytes.0);
+        let to = tokens.partition_point(|token| token.0 < member.bytes.1);
+        unit::fold(unit::SEED, tokens[from..to].iter().map(|token| token.1))
     }
 
     /// The variables a run of a function's statements gives a value that the rest of the function

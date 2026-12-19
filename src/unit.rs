@@ -501,16 +501,19 @@ pub struct Leaf {
     pub text: String,
 }
 
-/// Also returns the source with its comments blanked, so that a file is parsed once.
-pub fn leaves(language: &Language, source: &[u8]) -> (Vec<Leaf>, Vec<u8>) {
+/// Where each token starts and a hash of its text.
+pub type Placed = Vec<(usize, u64)>;
+
+/// Also returns every token, so that a file is parsed once.
+pub fn leaves(language: &Language, source: &[u8]) -> (Vec<Leaf>, Placed) {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let mut found = Vec::new();
-    let mut code = source.to_vec();
+    let mut tokens = Placed::new();
     if let Some(tree) = parser.parse((language.prepare)(source), None) {
-        blank(language, tree.root_node(), &mut code);
+        collect_tokens(language, tree.root_node(), source, &mut tokens);
         collect_leaves(
             language,
             tree.root_node(),
@@ -521,7 +524,35 @@ pub fn leaves(language: &Language, source: &[u8]) -> (Vec<Leaf>, Vec<u8>) {
             &mut found,
         );
     }
-    (found, code)
+    (found, tokens)
+}
+
+/// Every token but comments. Unlike the leaves it keeps operators, and a literal is taken whole so
+/// that the spaces inside it count.
+fn collect_tokens(language: &Language, node: Node, source: &[u8], found: &mut Placed) {
+    let kind = node.kind();
+    if language.comments.contains(&kind) {
+        return;
+    }
+    if node.child_count() > 0 && !language.literals.contains(&kind) {
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            collect_tokens(language, child, source, found);
+        }
+        return;
+    }
+    let mut written = source[node.byte_range()].to_vec();
+    if language.reflowed.contains(&kind) {
+        let words = written.split(u8::is_ascii_whitespace);
+        written = words
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(&b' ');
+    }
+    if !written.is_empty() {
+        let hash = fold(SEED, written.into_iter().map(u64::from));
+        found.push((node.start_byte(), hash));
+    }
 }
 
 fn collect_leaves(

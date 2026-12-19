@@ -5593,6 +5593,76 @@ fn dismissal_lapses_when_the_code_changes() {
     }
 }
 
+const CARD: &str = "export function Card({ items }) {
+  const total = items.length;
+  const label = total > 1 ? 'two or more' : 'one';
+  const names = items.map((item) => item.name).join(', ');
+  return (
+    <section className=\"card\">
+      <h2>All the items</h2>
+      <p title={names}>{label}</p>
+    </section>
+  );
+}
+";
+
+#[test]
+fn dismissal_counts_spaces_in_text_but_not_in_layout() {
+    let php = listing("A").replace("'desc'", "'newest first'");
+    let vue = template(PAGER);
+    let tsx = CARD.to_string();
+    for (name, file, source, from, to, kept) in [
+        ("string", "php", &php, "newest first", "newestfirst", false),
+        (
+            "markup",
+            "vue",
+            &vue,
+            "Where you are",
+            "Whereyou are",
+            false,
+        ),
+        ("jsx", "tsx", &tsx, "All the items", "All theitems", false),
+        (
+            "jsx string",
+            "tsx",
+            &tsx,
+            "two or more",
+            "two  or more",
+            false,
+        ),
+        (
+            "markup wrapped",
+            "vue",
+            &vue,
+            "Page {{",
+            "Page\n    {{",
+            true,
+        ),
+        (
+            "jsx wrapped",
+            "tsx",
+            &tsx,
+            ">All the items<",
+            ">\n        All the\n        items\n      <",
+            true,
+        ),
+    ] {
+        let dir = temp_dir(&format!("dismiss-spaces-{}", name.replace(' ', "-")));
+        let copies = [format!("A.{file}"), format!("B.{file}")];
+        for copy in &copies {
+            write(&dir, copy, source);
+        }
+        let id = ids(&dir, &[]).remove(0);
+        assert!(source.contains(from), "{name}");
+        for copy in &copies {
+            write(&dir, copy, &source.replace(from, to));
+        }
+        let found = ids(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(found.contains(&id), kept, "{name}: {id} {found:?}");
+    }
+}
+
 #[test]
 fn from_continues_where_the_page_stopped() {
     let whole = scan_text(std::path::Path::new(FIXTURES), &["--budget", "100000"]);
