@@ -61,6 +61,8 @@ Tune on one set of codebases and check on another. `docs/plan.md` has the figure
 
 Add an entry to the list in `language.rs`, then tests. If you need to change another file, the connector is missing something: extend `Language` instead of special-casing. In Python, as in TypeScript, variables and called functions share one node type: use `called` to tell them apart.
 
-## Private notes
+## Hard rule: public sources only
 
-`private/` is ignored by Git and may hold notes about other projects. Never commit it or copy from it into tracked files.
+No exceptions. Everything in this repository (code, fixtures, docs, figures, commit messages, branch names and pull request text) comes from public projects or is written from scratch. Test and measure on public projects only. Never name, quote or describe any other codebase.
+
+`private/` is ignored by Git. Never commit it or copy from it into tracked files.
