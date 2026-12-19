@@ -322,7 +322,7 @@ The same for blocks of Vue template with at least 12 tags and attributes, up to 
 - A copy that is missing something the others have, such as a `:disabled`. It shows that copies differ, not which one is wrong.
 - Copies between languages. PHP is only compared with PHP. TypeScript, JavaScript and Vue scripts are compared with each other.
 
-By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.spec.*` and `*.min.*` scripts, JavaScript or TypeScript that looks minified (over 300 bytes a line on average), anything in `.gitignore`, and code someone else wrote or a tool generated: the folder a nested `composer.json` names as its `vendor-dir` (Nextcloud's `apps/*/composer`), JavaScript or TypeScript whose first lines have a `/*!`, `@preserve` or `@license` banner that names a release such as `1.9.4` (Leaflet, Chart.js), and translation tables such as `l10n/da.js`. To leave out more, list it in a `.ignore` file, which works like `.gitignore`.
+By default it skips `vendor`, `node_modules`, test directories, `*.test.*`, `*.spec.*` and `*.min.*` scripts, JavaScript or TypeScript that looks minified (over 300 bytes a line on average, or any line over 20,000 bytes, as compilers such as dart2js write), anything in `.gitignore`, and code someone else wrote or a tool generated: the folder a nested `composer.json` names as its `vendor-dir` (Nextcloud's `apps/*/composer`), JavaScript or TypeScript whose first lines have a `/*!`, `@preserve` or `@license` banner that names a release such as `1.9.4` (Leaflet, Chart.js), and translation tables such as `l10n/da.js`. To leave out more, list it in a `.ignore` file, which works like `.gitignore`.
 
 ## How it works
 

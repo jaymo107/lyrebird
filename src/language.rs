@@ -118,6 +118,10 @@ pub struct Language {
     pub declarations: Option<Declare>,
 }
 
+/// The average misses a compiler's output, such as dart2js: mostly short lines, a few of them
+/// megabytes long. The longest hand-written line seen in public projects is about 9,000 bytes.
+const LONGEST_LINE: usize = 20_000;
+
 impl Language {
     pub fn skips(&self, path: &Path) -> bool {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -133,8 +137,12 @@ impl Language {
 
     pub fn minified(&self, source: &[u8]) -> bool {
         self.minified_line.is_some_and(|limit| {
-            let lines = source.iter().filter(|byte| **byte == b'\n').count() + 1;
-            source.len() / lines > limit
+            let (mut lines, mut longest) = (0, 0);
+            for line in source.split(|byte| *byte == b'\n') {
+                lines += 1;
+                longest = longest.max(line.len());
+            }
+            source.len() / lines > limit || longest > LONGEST_LINE
         })
     }
 }

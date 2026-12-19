@@ -76,53 +76,90 @@ pub fn mark_unused(groups: &mut [Group], items: &[Unused]) {
     }
 }
 
+/// What the groups above have done with one line of a file.
+#[derive(Clone, Default)]
+struct Line {
+    listed_in: Vec<usize>,
+    rescued: bool,
+    revealed: bool,
+}
+
+/// The lines these members cover, each once, as `(path, first, last)`.
+fn covered(members: &[Member]) -> Vec<(&str, usize, usize)> {
+    let mut ranges: Vec<_> = members
+        .iter()
+        .map(|member| (member.path.as_str(), member.start, member.end))
+        .collect();
+    ranges.sort_unstable();
+    ranges.dedup_by(|next, kept| {
+        let overlaps = next.0 == kept.0 && next.1 <= kept.2;
+        if overlaps {
+            kept.2 = kept.2.max(next.2);
+        }
+        overlaps
+    });
+    ranges
+}
+
+fn each_line(
+    files: &mut HashMap<String, Vec<Line>>,
+    ranges: &[(&str, usize, usize)],
+    mut change: impl FnMut(&mut Line),
+) {
+    for &(path, first, last) in ranges {
+        if let Some(file) = files.get_mut(path) {
+            file[first..=last].iter_mut().for_each(&mut change);
+        }
+    }
+}
+
 /// Drops groups whose lines are mostly listed already. Each is priced as it is reached, so the
 /// order they were ranked in still decides which of two repeats stays.
 pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group)) {
-    let mut files: HashMap<String, usize> = HashMap::new();
-    let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
-    let mut rescued: HashSet<(usize, usize)> = HashSet::new();
+    // Indexed by line number: hashing every line of every member took minutes on large files.
+    let mut files: HashMap<String, Vec<Line>> = HashMap::new();
     let mut priced_away: HashSet<usize> = HashSet::new();
     let mut apart: HashSet<usize> = HashSet::new();
-    let mut revealed: HashSet<(usize, usize)> = HashSet::new();
     let mut kept = 0;
     groups.retain_mut(|group| {
         let saved = group.removable;
         price(group);
-        let mut lines: HashSet<(usize, usize)> = HashSet::new();
         let mut new_lines = 0;
         for member in &group.members {
-            let next = files.len();
-            let file = *files.entry(member.path.clone()).or_insert(next);
-            let own: Vec<(usize, usize)> = (member.start..=member.end)
-                .map(|line| (file, line))
-                .collect();
+            let file = files.entry(member.path.clone()).or_default();
+            if file.len() <= member.end {
+                file.resize_with(member.end + 1, Line::default);
+            }
+            let own = &file[member.start..=member.end];
             let listed = own
                 .iter()
-                .filter(|line| listed_in.contains_key(line) || rescued.contains(line))
+                .filter(|line| !line.listed_in.is_empty() || line.rescued)
                 .count();
             if listed * 2 <= own.len() {
                 new_lines = new_lines.max(own.len() - listed);
             }
-            lines.extend(own);
         }
+        let ranges = covered(&group.members);
+        let (mut lines, mut already_revealed) = (0, 0);
         let mut shared: HashMap<usize, usize> = HashMap::new();
-        for earlier in lines
-            .iter()
-            .filter_map(|line| listed_in.get(line))
-            .flatten()
-        {
-            *shared.entry(*earlier).or_default() += 1;
+        for &(path, first, last) in &ranges {
+            for line in &files[path][first..=last] {
+                lines += 1;
+                already_revealed += usize::from(line.revealed);
+                for earlier in &line.listed_in {
+                    *shared.entry(*earlier).or_default() += 1;
+                }
+            }
         }
         let mut hiders = shared
             .iter()
-            .filter(|(_, count)| *count * 2 > lines.len())
+            .filter(|(_, count)| *count * 2 > lines)
             .map(|(earlier, _)| earlier)
             .peekable();
         if hiders.peek().is_some() {
             // A rescued group claims no lines for later groups, so it never hides one.
             if new_lines >= NEW_COPY_LINES {
-                rescued.extend(lines);
+                each_line(&mut files, &ranges, |line| line.rescued = true);
                 return true;
             }
             // A group priced away is not listed, so what only it hid is. That claims no lines
@@ -132,11 +169,10 @@ pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group))
             let unlisted = |earlier: &usize| {
                 priced_away.contains(earlier) || listable && apart.contains(earlier)
             };
-            let uncovered = group.saves_lines()
-                && hiders.all(unlisted)
-                && lines.iter().filter(|line| revealed.contains(*line)).count() * 2 <= lines.len();
+            let uncovered =
+                group.saves_lines() && hiders.all(unlisted) && already_revealed * 2 <= lines;
             if uncovered && listable {
-                revealed.extend(lines);
+                each_line(&mut files, &ranges, |line| line.revealed = true);
             }
             return uncovered;
         }
@@ -146,9 +182,7 @@ pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group))
         if group.apart.is_some() {
             apart.insert(kept);
         }
-        for line in lines {
-            listed_in.entry(line).or_default().push(kept);
-        }
+        each_line(&mut files, &ranges, |line| line.listed_in.push(kept));
         kept += 1;
         true
     });
