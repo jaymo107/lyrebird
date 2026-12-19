@@ -64,8 +64,9 @@ Passing tests is not enough. Measure before and after on real code:
 5. Read a sample of real groups by hand, because finding more copies is easy if you also accept more noise.
 6. If you touch what is called a trait move, `spike/apply_traits.py` makes every suggested move on a throwaway copy of an app, so its tests and static analysis can judge the advice.
 7. `spike/corpus.py` fetches a fixed set of real projects (`spike/corpus.json`), then runs or compares builds over them and prints only what differs.
-8. `spike/sample.py` samples `unused` results to read by hand and keeps the verdicts in `spike/verdicts.tsv`, so a later build is scored without reading them again.
-9. `spike/history.py` replays project histories: whether `check --changed` named the copy a later commit had to edit, and estimated lines against what real merges removed.
+8. `bench/yield.py <binary>`, weekly or on demand, applies trait moves to Snipe-IT and deletes `unused` methods from Koel, then runs their tests and PHPStan in Docker to say what broke. `python3 bench/test_yield.py` tests it.
+9. `spike/sample.py` samples `unused` results to read by hand and keeps the verdicts in `spike/verdicts.tsv`, so a later build is scored without reading them again.
+10. `spike/history.py` replays project histories: whether `check --changed` named the copy a later commit had to edit, and estimated lines against what real merges removed.
 
 Tune on one set of codebases and check on another. `docs/plan.md` has the figures to beat.
 
