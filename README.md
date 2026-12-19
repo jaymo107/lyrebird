@@ -158,6 +158,8 @@ Before finishing a change, run `lyrebird check <changed files> --root app`.
 It compares code with code, so it will not find a helper that already does the job in different words. Search for those yourself.
 After fixing a bug or changing behaviour, run `lyrebird check --changed --root app`, and update or consciously leave each copy it lists.
 Matches are facts, not instructions: leave code alone when the likeness is a coincidence.
+When merging, move only the identical parts and keep the differences in the callers. If it would need a new flag or branch, leave the copies.
+Never edit generated code.
 ```
 
 ## Results on public code
