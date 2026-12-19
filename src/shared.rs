@@ -10,9 +10,9 @@ const MOST_PASSED: usize = 3;
 const MOST_HANDED_BACK: usize = 1;
 
 /// The top-level statements of each function, by the file it is in and where it is.
-type Bodies<'a> = HashMap<(&'a str, (usize, usize)), &'a [Statement]>;
+pub type Bodies<'a> = HashMap<(&'a str, (usize, usize)), &'a [Statement]>;
 
-fn bodies<'a>(code: &'a Parsed, files: &'a [String]) -> Bodies<'a> {
+pub fn bodies<'a>(code: &'a Parsed, files: &'a [String]) -> Bodies<'a> {
     let blocks: HashMap<(usize, usize), &[Statement]> = code
         .blocks
         .iter()
@@ -86,33 +86,34 @@ fn saving(
     Some((parts[0].clone(), saved))
 }
 
-pub fn price(groups: &mut [Group], code: &Parsed, files: &[String], sources: &mut Files) {
-    let bodies = bodies(code, files);
-    let differs = |group: &&mut Group| group.kind == Kind::Functions && group.similarity < 1.0;
-    for group in groups.iter_mut().filter(differs) {
-        let copies: Option<Vec<&[Statement]>> = group
-            .members
+/// Replaces a structure-differs function group's saving with what its shared runs take out.
+pub fn price(group: &mut Group, bodies: &Bodies, sources: &mut Files) {
+    // A group that saves nothing already stays so: it may have been priced as a trait.
+    if group.kind != Kind::Functions || group.similarity >= 1.0 || group.removable == 0 {
+        return;
+    }
+    let copies: Option<Vec<&[Statement]>> = group
+        .members
+        .iter()
+        .map(|member| bodies.get(&(member.path.as_str(), member.bytes)).copied())
+        .collect();
+    let Some(copies) = copies else {
+        return;
+    };
+    let mut lines = Vec::new();
+    group.removable = 0;
+    for (starts, length) in runs(&copies) {
+        let run: Vec<&[Statement]> = copies
             .iter()
-            .map(|member| bodies.get(&(member.path.as_str(), member.bytes)).copied())
+            .zip(starts)
+            .map(|(copy, start)| &copy[start..start + length])
             .collect();
-        let Some(copies) = copies else {
-            continue;
-        };
-        let mut lines = Vec::new();
-        group.removable = 0;
-        for (starts, length) in runs(&copies) {
-            let run: Vec<&[Statement]> = copies
-                .iter()
-                .zip(starts)
-                .map(|(copy, start)| &copy[start..start + length])
-                .collect();
-            if let Some((first, saved)) = saving(&group.members, &run, sources) {
-                lines.push(format!("{}-{}", first.start, first.end));
-                group.removable += saved;
-            }
+        if let Some((first, saved)) = saving(&group.members, &run, sources) {
+            lines.push(format!("{}-{}", first.start, first.end));
+            group.removable += saved;
         }
-        if !lines.is_empty() {
-            group.differs = format!("same lines {} of the first copy", lines.join(", "));
-        }
+    }
+    if !lines.is_empty() {
+        group.differs = format!("same lines {} of the first copy", lines.join(", "));
     }
 }

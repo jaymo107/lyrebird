@@ -261,12 +261,7 @@ fn ranked_groups(mut groups: Vec<Group>, sources: &mut Files) -> Vec<Group> {
     groups
 }
 
-fn all_groups(
-    corpus: &Corpus,
-    matchers: &[Matcher],
-    level: Tier,
-    sources: &mut Files,
-) -> Vec<Group> {
+fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> {
     let found: Vec<Vec<Group>> = std::thread::scope(|scope| {
         let halves: Vec<_> = matchers
             .iter()
@@ -283,7 +278,6 @@ fn all_groups(
         .partition(|g| g.tier == Tier::Related);
     groups.extend(passages(corpus));
     groups.extend(related);
-    shared::price(&mut groups, &corpus.code, &corpus.files, sources);
     traits::reprice(&mut groups, &corpus.code.classes, &corpus.files);
     groups
 }
@@ -331,10 +325,12 @@ fn scan(
         let unused = (mark_unused && corpus.files.iter().any(|file| has_declarations(file)))
             .then(|| scope.spawn(|| unused::to_mark(&languages, &root)));
         let matchers = matchers(&corpus);
+        let bodies = shared::bodies(&corpus.code, &corpus.files);
         let mut build = |level| {
-            let groups = all_groups(&corpus, &matchers, level, &mut sources);
-            let mut groups = ranked_groups(groups, &mut sources);
-            report::drop_repeated(&mut groups);
+            let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
+            report::drop_repeated(&mut groups, |group| {
+                shared::price(group, &bodies, &mut sources)
+            });
             let mut groups = component::combine(groups);
             report::rank(&mut groups);
             if let Some(only) = &only {
@@ -478,7 +474,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
     let mut groups = ranked_groups(passages(&corpus), &mut sources);
     groups.retain(|group| !group.kind.is_markup() || group.worth_listing());
     found |= groups.iter().any(|group| group.members.iter().any(ours));
-    report::drop_repeated(&mut groups);
+    report::drop_repeated(&mut groups, |_| {});
     for group in &groups {
         let (mut mine, others): (Vec<&Member>, Vec<&Member>) =
             group.members.iter().partition(|member| ours(member));

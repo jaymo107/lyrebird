@@ -76,12 +76,17 @@ pub fn mark_unused(groups: &mut [Group], items: &[Unused]) {
     }
 }
 
-pub fn drop_repeated(groups: &mut Vec<Group>) {
+/// Drops groups whose lines are mostly listed already. Each is priced as it is reached, so the
+/// order they were ranked in still decides which of two repeats stays.
+pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group)) {
     let mut files: HashMap<String, usize> = HashMap::new();
     let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     let mut rescued: HashSet<(usize, usize)> = HashSet::new();
+    let mut priced_away: HashSet<usize> = HashSet::new();
     let mut kept = 0;
-    groups.retain(|group| {
+    groups.retain_mut(|group| {
+        let saved = group.removable;
+        price(group);
         let mut lines: HashSet<(usize, usize)> = HashSet::new();
         let mut new_lines = 0;
         for member in &group.members {
@@ -107,13 +112,21 @@ pub fn drop_repeated(groups: &mut Vec<Group>) {
         {
             *shared.entry(*earlier).or_default() += 1;
         }
-        if shared.values().any(|count| count * 2 > lines.len()) {
+        // A group priced away is not listed, so it must not hide one that is.
+        let hides = |earlier| !group.worth_listing() || !priced_away.contains(earlier);
+        if shared
+            .iter()
+            .any(|(earlier, count)| count * 2 > lines.len() && hides(earlier))
+        {
             // A rescued group claims no lines for later groups, so it never hides one.
             let rescue = new_lines >= NEW_COPY_LINES;
             if rescue {
                 rescued.extend(lines);
             }
             return rescue;
+        }
+        if saved > 0 && !group.worth_listing() {
+            priced_away.insert(kept);
         }
         for line in lines {
             listed_in.entry(line).or_default().push(kept);

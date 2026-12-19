@@ -4699,3 +4699,41 @@ fn a_run_is_shared_only_when_every_copy_has_it() {
         "same lines 7-14, 15-20, 22-26 of the first copy"
     );
 }
+
+#[test]
+fn a_group_priced_at_nothing_is_still_found_and_hides_nothing() {
+    let head = "        $first = $repo->find($id);
+        $second = $repo->owner($id);
+        $repo->lock($id);
+        $logger->info('found', ['id' => $id]);
+        $events->dispatch(new Opened($id));
+        $cache->forget('orders.' . $id);
+        $metrics->count('orders', 1);
+        $queue->push(new Sync($id));
+        $queue->push(new Audit($id));
+        $repo->touch($id);
+";
+    // Long enough to have been worth merging by the line count, too short to pay as a run.
+    let read = "        $audit->note($first, $second);
+        $audit->note($id);
+        $audit->flag($first);
+        $audit->seal($second);
+        $audit->file($id);
+        $audit->close($id);
+";
+    let dir = temp_dir("priced-at-nothing");
+    for (class, middle) in [("A", ""), ("B", MIDDLE)] {
+        let source = format!(
+            "<?php\n\nclass {class}\n{{\n    public function close($repo, $id)\n    {{\n{head}{middle}{read}    }}\n}}\n"
+        );
+        write(&dir, &format!("{class}.php"), &source);
+    }
+    let report: Value = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    let short = text(&run_in(&["scan"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    let functions = groups_with(&report, "functions", &["A.php", "B.php"]);
+    assert_eq!(functions.len(), 1, "{report}");
+    assert_eq!(functions[0]["removable"], 0, "{report}");
+    assert!(short.contains("statements x2, 10 lines each"), "{short}");
+    assert!(!short.contains("functions x2"), "{short}");
+}
