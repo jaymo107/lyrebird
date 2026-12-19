@@ -83,6 +83,7 @@ pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group))
     let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     let mut rescued: HashSet<(usize, usize)> = HashSet::new();
     let mut priced_away: HashSet<usize> = HashSet::new();
+    let mut revealed: HashSet<(usize, usize)> = HashSet::new();
     let mut kept = 0;
     groups.retain_mut(|group| {
         let saved = group.removable;
@@ -112,18 +113,26 @@ pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group))
         {
             *shared.entry(*earlier).or_default() += 1;
         }
-        // A group priced away is not listed, so it must not hide one that is.
-        let hides = |earlier| !group.worth_listing() || !priced_away.contains(earlier);
-        if shared
+        let mut hiders = shared
             .iter()
-            .any(|(earlier, count)| count * 2 > lines.len() && hides(earlier))
-        {
+            .filter(|(_, count)| *count * 2 > lines.len())
+            .map(|(earlier, _)| earlier)
+            .peekable();
+        if hiders.peek().is_some() {
             // A rescued group claims no lines for later groups, so it never hides one.
-            let rescue = new_lines >= NEW_COPY_LINES;
-            if rescue {
+            if new_lines >= NEW_COPY_LINES {
                 rescued.extend(lines);
+                return true;
             }
-            return rescue;
+            // A group priced away is not listed, so what only it hid is. That claims no lines
+            // for the groups below either, which then stay as they were.
+            let uncovered = group.worth_listing()
+                && hiders.all(|earlier| priced_away.contains(earlier))
+                && lines.iter().filter(|line| revealed.contains(*line)).count() * 2 <= lines.len();
+            if uncovered {
+                revealed.extend(lines);
+            }
+            return uncovered;
         }
         if saved > 0 && !group.worth_listing() {
             priced_away.insert(kept);
