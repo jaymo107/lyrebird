@@ -297,7 +297,7 @@ Monica 5.x is the low end of most rows. With no minimum block size (`SMALLEST=0 
 
 The precision of template groups is not yet reliably measured (`bench/LABELS.md`). The target is 60% worth merging. The formula above was chosen from an earlier round of hand reading.
 
-Estimates against 12 real refactor commits in Koel, solidtime and InvoiceShelf, each picked because `scan` flags the code beforehand (`spike/history.py estimates <binary>`): 692 lines estimated, 1,259 removed, 3 within 30%. Most miss low, and three were priced at 2 lines or fewer.
+Estimates against 12 real refactor commits in Koel, solidtime and InvoiceShelf, each picked because `scan` flags the code beforehand (`spike/history.py estimates <binary>`): 688 lines estimated, 1,259 removed, 3 within 30%. Most miss low, and three were priced at 2 lines or fewer.
 
 `check --changed` on real history (`spike/history.py replay <binary>`, commits from July 2023 to the pin). A repeated edit is a template hunk made again, line for line, by a later commit in another file that already had the old lines. Ordinary commits are the last 200 that edited a template (110 in Pixelfed, 42 in Monica 5.x). "Scripts only" leaves out what was found through templates.
 

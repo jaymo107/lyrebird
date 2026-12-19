@@ -243,7 +243,7 @@ We compared what `scan` prices repeated code at with what real commits removed. 
 | solidtime | [`0e9f652`](https://github.com/solidtime-io/solidtime/commit/0e9f652d) | Table sorting and its header cell | 227 | 92 |
 | Koel | [`d0fa7fc`](https://github.com/koel/koel/commit/d0fa7fc57) | A sortable column header | 0 | 68 |
 
-Over 12 commits the estimates came to 692 lines and 1,259 were removed. Three estimates were within 30%, and most were too low. Treat the number as a way to rank, not a promise. `spike/history.py estimates <binary>` prints all twelve.
+Over 12 commits the estimates came to 688 lines and 1,259 were removed. Three estimates were within 30%, and most were too low. Treat the number as a way to rank, not a promise. `spike/history.py estimates <binary>` prints all twelve.
 
 How often a listed template group is worth merging is not yet reliably measured. See [bench/LABELS.md](bench/LABELS.md).
 
