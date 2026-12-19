@@ -325,6 +325,17 @@ Frameworks: rarity weighting already plays down each repo's own boilerplate. Add
 
 Known limits: same behaviour written differently is not found (needs embeddings, left out). Very short functions carry too little evidence.
 
+## Finished when
+
+Matching can always be improved, so this is the bar for 1.0:
+
+1. At least 7 of the top 10 `scan` groups per project are worth acting on.
+2. At least 9 in 10 `unused` items really are unused.
+3. It finishes on every benchmark project.
+4. An agent acting on the top groups leaves less code, and the project's tests still pass.
+
+After that, fix what real use turns up. Exact rules in the tool's own arithmetic are checked with [Kani](https://github.com/model-checking/kani) (planned).
+
 ## Next
 
 1. Paging: `scan --from 22` continues where the last page stopped.
