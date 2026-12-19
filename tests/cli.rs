@@ -4600,6 +4600,108 @@ fn scan_adds_nothing_when_every_copy_is_used() {
     assert!(!json.contains("unused"), "{json}");
 }
 
+fn copies_of_priced(name: &str, classes: &[&str], callers: &str) -> std::path::PathBuf {
+    let mut files: Vec<(String, String)> = classes
+        .iter()
+        .map(|name| {
+            let method = priced(&format!("{}Cost", name.to_lowercase()), "item");
+            (
+                format!("app/{name}.php"),
+                class(&format!("class {name}"), &[method]),
+            )
+        })
+        .collect();
+    files.push(("app/run.php".to_string(), format!("<?php\n\n{callers}\n")));
+    let files: Vec<(&str, String)> = files.iter().map(|(f, c)| (f.as_str(), c.clone())).collect();
+    unused_repo_of_methods(name, &files)
+}
+
+#[test]
+fn unused_copies_are_priced_as_deletion() {
+    const USED: &str = "(new Parcel)->parcelCost($p);";
+    let cases: [(&str, &[&str], &str, u64); 3] = [
+        ("all-unused", &["Crate", "Parcel"], "", 22),
+        ("one-left", &["Crate", "Parcel"], USED, 11),
+        (
+            "two-left",
+            &["Crate", "Pallet", "Parcel"],
+            "(new Parcel)->parcelCost($p);\n(new Pallet)->palletCost($p);",
+            22,
+        ),
+    ];
+    for (name, classes, callers, removable) in cases {
+        let dir = copies_of_priced(&format!("price-{name}"), classes, callers);
+        let report = scan_dir(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            report["groups"][0]["removable"], removable,
+            "{name}: {report}"
+        );
+    }
+}
+
+#[test]
+fn unmarked_copies_keep_the_merge_price() {
+    let library = r#"{"name": "acme/parcels"}"#;
+    for (name, manifest, extra) in [
+        ("no-unused", None, &["--no-unused"][..]),
+        ("library", Some(library), &[][..]),
+    ] {
+        let dir = copies_of_priced(&format!("price-{name}"), &["Crate", "Parcel"], "");
+        if let Some(manifest) = manifest {
+            write(&dir, "composer.json", manifest);
+            git(&dir, &["add", "-A"]);
+        }
+        let report = scan_dir(&dir, extra);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(report["groups"][0]["removable"], 11, "{name}: {report}");
+    }
+}
+
+#[test]
+fn deleting_ranks_above_a_bigger_merge() {
+    let tallied = |name: &str| {
+        let steps: String = (1..=11)
+            .map(|step| format!("        $rows[] = $rows[{step}] . 'x';\n"))
+            .collect();
+        format!("    public function {name}($rows)\n    {{\n{steps}        return $rows;\n    }}\n")
+    };
+    let dir = unused_repo_of_methods(
+        "price-rank",
+        &[
+            (
+                "app/Parcel.php",
+                class("class Parcel", &[priced("priceFor", "parcel")]),
+            ),
+            (
+                "app/Crate.php",
+                class("class Crate", &[priced("costOf", "crate")]),
+            ),
+            ("app/Ledger.php", class("class Ledger", &[tallied("tally")])),
+            (
+                "app/Journal.php",
+                class("class Journal", &[tallied("count")]),
+            ),
+            (
+                "app/run.php",
+                "<?php\n\n(new Ledger)->tally($r);\n(new Journal)->count($r);\n".to_string(),
+            ),
+        ],
+    );
+    let plain = text(&run_in(&["scan"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    let lines: Vec<&str> = plain.lines().collect();
+    assert!(lines[0].contains("~37 "), "{plain}");
+    assert!(
+        lines[1].starts_with("[1] ") && lines[1].contains("~22 removable"),
+        "{plain}"
+    );
+    assert!(
+        plain.contains("[2] functions x2, 15 lines each, ~15 removable"),
+        "{plain}"
+    );
+}
+
 #[test]
 fn scan_works_outside_a_git_repository() {
     let dir = temp_dir("scan-delete-no-git");
