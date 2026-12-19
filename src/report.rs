@@ -145,11 +145,11 @@ pub fn describe(group: &mut Group, sources: &mut Files) {
         group.differs = "identical".to_string();
         return;
     }
-    group.differs = if group.similarity < 1.0 {
-        "structure differs".to_string()
-    } else {
-        listed(sources.differing(group))
-    };
+    if group.similarity == 1.0 {
+        group.differs = listed(sources.differing(&group.members, group.kind.is_markup()));
+    } else if group.differs.is_empty() {
+        group.differs = "structure differs".to_string();
+    }
 }
 
 fn listed(sets: Vec<Vec<String>>) -> String {

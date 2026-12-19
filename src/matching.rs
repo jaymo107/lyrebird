@@ -606,7 +606,7 @@ impl<'a> Matcher<'a> {
 type Edge = (f64, f64);
 type Edges = Vec<HashMap<usize, Edge>>;
 
-fn group(
+pub fn group(
     kind: Kind,
     tier: Tier,
     similarity: f64,
@@ -681,6 +681,16 @@ fn exits_early(run: &[Statement]) -> bool {
         && run.iter().all(|s| s.returns != Returns::Always)
 }
 
+/// What a new function for a run of statements adds: itself, and a call in each copy.
+pub fn new_function_lines(run: &[Statement], copies: usize) -> usize {
+    let call = if exits_early(run) {
+        CHECKED_CALL_LINES
+    } else {
+        CALL_LINES
+    };
+    NEW_FUNCTION_LINES + copies * call
+}
+
 fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> {
     let tokens = same[0].tokens;
     let needed = if same[0].by_names && tokens < SAME_SHAPE_TOKENS {
@@ -716,14 +726,9 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
     }
     let first = &same[0];
     let run = &blocks[first.block].statements[first.first..first.first + first.length];
-    let call = if exits_early(run) {
-        CHECKED_CALL_LINES
-    } else {
-        CALL_LINES
-    };
     let remains = match kind.is_markup() {
         true => 0,
-        false => NEW_FUNCTION_LINES + members.len() * call,
+        false => new_function_lines(run, members.len()),
     };
     Some(group(kind, Tier::Exact, 1.0, f64::MAX, remains, members))
 }

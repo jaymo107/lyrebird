@@ -201,6 +201,7 @@ pub fn reprice(groups: &mut Vec<Group>, classes: &[Class], files: &[String]) {
         Some(number) if traits[number].is_some() => false,
         Some(_) => {
             group.removable = 0;
+            group.differs.clear();
             true
         }
         None => true,

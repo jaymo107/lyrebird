@@ -51,10 +51,11 @@ fn copies_match_after_edits() {
     for pair in [
         ["pairs/Invoice.php", "pairs/RenamedValues.php"],
         ["pairs/Parcel.php", "pairs/RenamedSymbols.php"],
-        ["pairs/Ledger.php", "pairs/ExtraLine.php"],
     ] {
         assert_eq!(groups_listing(&report, &pair).len(), 1, "{pair:?}");
     }
+    let added = ["pairs/Ledger.php", "pairs/ExtraLine.php"];
+    assert_eq!(groups_with(&report, "functions", &added).len(), 1);
 }
 
 #[test]
@@ -84,10 +85,10 @@ fn levels_are_cumulative() {
             .iter()
             .all(|group| group["tier"].is_string())
     );
-    let exact = text(&run(&["scan", FIXTURES, "--level", "exact"]));
+    let similar = text(&run(&["scan", FIXTURES]));
     assert!(
-        exact.contains("more groups with --level similar"),
-        "{exact}"
+        similar.contains("more groups with --level related"),
+        "{similar}"
     );
 }
 
@@ -1214,14 +1215,7 @@ fn removable_subtracts_what_a_merge_leaves_behind() {
 }
 
 #[test]
-fn loose_function_matches_count_for_less_than_exact_ones() {
-    let report = scan_json(&[]);
-    let loose = groups_with(
-        &report,
-        "functions",
-        &["pairs/Ledger.php", "pairs/Drifted.php"],
-    );
-    assert_eq!(loose[0]["removable"], 6, "{}", loose[0]);
+fn exact_function_matches_are_not_discounted() {
     let dir = temp_dir("exact-functions");
     for class in ["A", "B"] {
         let body: String = OPERATORS.iter().map(|o| repeated(o, 3)).collect();
@@ -4446,4 +4440,262 @@ fn copy_outside_a_longer_shared_passage_is_still_listed() {
     let listed = groups_listing(&report, &["a.js", "b.js", "c.js"]);
     assert!(!listed.is_empty(), "{report:#}");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+const HEAD: &str = "        $order = $repo->find($id);
+        $repo->lock($order, $id);
+        $order->refresh(true);
+        $logger->info('found', ['id' => $id]);
+        $this->guard($order)->check();
+        $events->dispatch(new Opened($order));
+        $cache->forget('orders.' . $id);
+        $metrics->count('orders', 1);
+";
+
+const MIDDLE: &str = "        if ($order->isLate()) {
+            $order->penalise($id * 2);
+            $mailer->warn($order->owner);
+        }
+";
+
+const TAIL: &str = "        $lines = $order->lines()->sortBy('name');
+        foreach ($lines as $line) {
+            $line->price = $line->price * 1.2;
+            $line->save();
+        }
+        $order->total = $lines->sum('price');
+        $order->tax = $order->total / 5;
+        $order->save();
+        $mailer->send($order->owner, new Receipt($order));
+        $audit->record($order->id, 'closed', $order->total);
+        $cache->put('last', $order->id, 60);
+        return $order->total;
+";
+
+/// Writes each body as the method `close` of `A.php`, `B.php` and so on, whose body starts on
+/// line 7, and returns the group of those methods as JSON and as the text `scan --all` prints.
+fn methods_group(name: &str, bodies: &[String]) -> (Value, String) {
+    let dir = temp_dir(name);
+    let paths: Vec<String> = ["A", "B", "C"][..bodies.len()]
+        .iter()
+        .zip(bodies)
+        .map(|(class, body)| {
+            let source = format!(
+                "<?php\n\nclass {class}\n{{\n    public function close($repo, $id)\n    {{\n{body}    }}\n}}\n"
+            );
+            write(&dir, &format!("{class}.php"), &source);
+            format!("{class}.php")
+        })
+        .collect();
+    let report: Value = serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+    let out = text(&run_in(&["scan", "--all"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let found = groups_with(&report, "functions", &paths);
+    assert_eq!(found.len(), 1, "{name}: {report}");
+    (found[0].clone(), out)
+}
+
+#[test]
+fn a_merge_counts_only_the_lines_the_copies_share() {
+    let bodies = [[HEAD, TAIL].concat(), [HEAD, MIDDLE, TAIL].concat()];
+    let (group, out) = methods_group("shared-middle", &bodies);
+    // 8 and 12 shared lines, each costing 4 for the new function and a call in both copies.
+    assert_eq!(group["removable"], 2 + 6, "{group}");
+    assert_eq!(group["differs"], "same lines 7-14, 15-26 of the first copy");
+    assert_eq!(out.matches("A.php:").count(), 1, "{out}");
+    assert_eq!(
+        out,
+        methods_group("shared-middle-again", &bodies)
+            .1
+            .replace("-again", "")
+    );
+}
+
+#[test]
+fn an_addition_at_the_end_leaves_one_shared_run() {
+    let tail = TAIL.replace("        return $order->total;\n", "");
+    let bodies = [[HEAD, &tail].concat(), [HEAD, &tail, MIDDLE].concat()];
+    let (group, _) = methods_group("shared-start", &bodies);
+    assert_eq!(group["removable"], 19 - 6, "{group}");
+    assert_eq!(group["differs"], "same lines 7-25 of the first copy");
+}
+
+#[test]
+fn a_shared_run_that_returns_early_pays_for_checking_the_result() {
+    let guard = "        if ($order === null) {\n            return null;\n        }\n";
+    let tail = TAIL.replace("        return $order->total;\n", "");
+    let bodies = [
+        [HEAD, guard, &tail].concat(),
+        [HEAD, guard, &tail, MIDDLE].concat(),
+    ];
+    let (group, _) = methods_group("shared-guard", &bodies);
+    assert_eq!(group["removable"], 22 - (4 + 2 * 5), "{group}");
+}
+
+#[test]
+fn copies_sharing_only_short_runs_save_nothing() {
+    let pairs = [
+        "        $repo->first($id, [$id, 'a'], $repo->next($id * 2), -$id);
+        $repo->second($id . 'b', $repo->last($id), [$id => !$id]);
+",
+        "        $repo->third(isset($id), $id ?: 0, new Thing($id, [$id]));
+        $repo->fourth($id[0], $id->size, (int) $id);
+",
+        "        $repo->fifth(fn($x) => $x + $id, $id++);
+        $repo->sixth($id ? 'y' : 'n', count($id) > 1);
+",
+    ];
+    let body = |own: &str| pairs.join(own);
+    let bodies = [
+        body("        unset($repo->cache);\n"),
+        body("        echo $id;\n"),
+    ];
+    let (group, out) = methods_group("short-runs", &bodies);
+    assert_eq!(group["removable"], 0, "{group}");
+    assert_eq!(group["differs"], "structure differs");
+    assert!(out.contains("structure differs"), "{out}");
+}
+
+#[test]
+fn a_shared_run_needing_more_than_three_values_is_not_counted() {
+    let changes = [
+        ("'found'", "'seen'"),
+        ("'orders.'", "'jobs.'"),
+        ("'orders', 1", "'jobs', 1"),
+        ("count('jobs', 1)", "count('jobs', 2)"),
+    ];
+    // Three values fit the new function's arguments, a fourth does not.
+    for (changed, removable) in [(3, 2 + 6), (4, 6)] {
+        let other = changes[..changed]
+            .iter()
+            .fold(HEAD.to_string(), |head, (from, to)| head.replace(from, to));
+        let bodies = [[HEAD, TAIL].concat(), [&other, MIDDLE, TAIL].concat()];
+        let (group, _) = methods_group(&format!("values-{changed}"), &bodies);
+        assert_eq!(group["removable"], removable, "{changed}: {group}");
+    }
+    // One name changed in many places is one value.
+    let other = HEAD.replace("$id", "$key");
+    let bodies = [[HEAD, TAIL].concat(), [&other, MIDDLE, TAIL].concat()];
+    let (group, _) = methods_group("values-repeated", &bodies);
+    assert_eq!(group["removable"], 2 + 6, "{group}");
+}
+
+#[test]
+fn a_shared_run_handing_back_two_values_is_not_counted() {
+    let head = |writes: &str| {
+        format!(
+            "{writes}        $repo->lock($id);
+        $logger->info('found', ['id' => $id]);
+        $events->dispatch(new Opened($id));
+        $cache->forget('orders.' . $id);
+        $metrics->count('orders', 1);
+        $queue->push(new Sync($id));
+"
+        )
+    };
+    let two = "        $first = $repo->find($id);\n        $second = $repo->owner($id);\n";
+    for (name, writes, read, in_middle, removable) in [
+        ("never-read", two, "$id", "$id", 2 + 6),
+        ("one", two, "$first", "$id", 2 + 6),
+        ("two", two, "$first, $second", "$id", 6),
+        ("two-in-one-copy", two, "$first", "$second", 6),
+        (
+            "named-in-strings",
+            two,
+            "compact('first'), \"at $second\"",
+            "$id",
+            6,
+        ),
+        (
+            "added-to",
+            "        $first[] = $repo->find($id);\n        $second += $repo->owner($id);\n",
+            "$first, $second",
+            "$id",
+            6,
+        ),
+        (
+            "unpacked",
+            "        [$first, $second] = $repo->pair($id);\n        $repo->touch($id);\n",
+            "$first, $second",
+            "$id",
+            6,
+        ),
+        (
+            "properties",
+            "        $repo->first = $repo->find($id);\n        $repo->second = $repo->owner($id);\n",
+            "$repo->first, $repo->second",
+            "$id",
+            2 + 6,
+        ),
+    ] {
+        let tail = format!("        $audit->note({read});\n{TAIL}").replace("$order", "$repo");
+        let tail = tail.replace("        $cache->put('last', $repo->id, 60);\n", "");
+        let middle =
+            format!("        if ($id) {{\n            $mailer->warn({in_middle});\n        }}\n");
+        let head = head(writes);
+        let bodies = [[&*head, &tail].concat(), [&*head, &middle, &tail].concat()];
+        let (group, _) = methods_group(&format!("hand-back-{name}"), &bodies);
+        assert_eq!(group["removable"], removable, "{name}: {group}");
+    }
+}
+
+#[test]
+fn a_shared_run_declaring_two_constants_read_later_is_not_counted() {
+    let head = "  const first = repo.find(id);
+  const second = repo.owner(id);
+  repo.lock(id, true);
+  logger.info('found', { id: id });
+  events.dispatch(new Opened(id));
+  cache.forget('orders.' + id);
+  metrics.count('orders', 1);
+  queue.push(new Sync(id));
+";
+    for (read, removable) in [("first", 2 + 5), ("first, second", 5)] {
+        let tail = format!(
+            "  audit.note({read});
+  const lines = repo.lines().sortBy('name');
+  for (const line of lines) {{
+    line.price = line.price * 1.2;
+    line.save();
+  }}
+  repo.total = lines.sum('price');
+  repo.save();
+  mailer.send(repo.owner, new Receipt(repo));
+  audit.record(repo.id, 'closed', repo.total);
+  return repo.total;
+"
+        );
+        let dir = temp_dir(&format!("constants-{removable}"));
+        let middle = "  if (id) {\n    mailer.warn(id);\n  }\n";
+        for (name, middle) in [("a", ""), ("b", middle)] {
+            let source = format!("export function close(repo, id) {{\n{head}{middle}{tail}}}\n");
+            write(&dir, &format!("{name}.ts"), &source);
+        }
+        let report: Value =
+            serde_json::from_slice(&run_in(&["scan", "--json"], &dir).stdout).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        let found = groups_with(&report, "functions", &["a.ts", "b.ts"]);
+        assert_eq!(found[0]["removable"], removable, "{read}: {report}");
+    }
+}
+
+#[test]
+fn a_run_is_shared_only_when_every_copy_has_it() {
+    let other = TAIL.replace("$order->tax = $order->total / 5;", "unset($order->tax);");
+    let bodies = [
+        [HEAD, TAIL].concat(),
+        [HEAD, MIDDLE, TAIL].concat(),
+        [HEAD, &other].concat(),
+    ];
+    let (group, _) = methods_group("three-copies", &bodies);
+    assert_eq!(
+        group["removable"],
+        (16 - 7) + (12 - 7) + (10 - 7),
+        "{group}"
+    );
+    assert_eq!(
+        group["differs"],
+        "same lines 7-14, 15-20, 22-26 of the first copy"
+    );
 }

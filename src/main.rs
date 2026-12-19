@@ -3,6 +3,7 @@ mod component;
 mod language;
 mod matching;
 mod report;
+mod shared;
 mod traits;
 mod unit;
 mod unused;
@@ -260,7 +261,12 @@ fn ranked_groups(mut groups: Vec<Group>, sources: &mut Files) -> Vec<Group> {
     groups
 }
 
-fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> {
+fn all_groups(
+    corpus: &Corpus,
+    matchers: &[Matcher],
+    level: Tier,
+    sources: &mut Files,
+) -> Vec<Group> {
     let found: Vec<Vec<Group>> = std::thread::scope(|scope| {
         let halves: Vec<_> = matchers
             .iter()
@@ -277,6 +283,7 @@ fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> 
         .partition(|g| g.tier == Tier::Related);
     groups.extend(passages(corpus));
     groups.extend(related);
+    shared::price(&mut groups, &corpus.code, &corpus.files, sources);
     traits::reprice(&mut groups, &corpus.code.classes, &corpus.files);
     groups
 }
@@ -325,7 +332,8 @@ fn scan(
             .then(|| scope.spawn(|| unused::to_mark(&languages, &root)));
         let matchers = matchers(&corpus);
         let mut build = |level| {
-            let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
+            let groups = all_groups(&corpus, &matchers, level, &mut sources);
+            let mut groups = ranked_groups(groups, &mut sources);
             report::drop_repeated(&mut groups);
             let mut groups = component::combine(groups);
             report::rank(&mut groups);
