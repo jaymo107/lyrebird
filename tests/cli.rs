@@ -3926,6 +3926,46 @@ fn unused_reads_a_parent_written_without_its_namespace_in_a_dependency() {
 }
 
 #[test]
+fn unused_follows_dependencies_wherever_their_packages_lead() {
+    let (built_path, built) = calling_by_name("other/pkg", "Other\\Support", "ping");
+    let dir = unused_repo_of_methods(
+        "unused-vendor-chain",
+        &[
+            // The parent is in another package, in a file not named after it.
+            acme_base(" extends \\Other\\Root"),
+            (
+                "vendor/other/pkg/src/all.php",
+                class(
+                    "namespace Other;\n\nCLASS /* the root */ Root extends Support\\Base",
+                    &[public("grow")],
+                ),
+            ),
+            (&built_path, built),
+            (
+                "vendor/stranger/pkg/src/Loader.php",
+                class(
+                    "namespace Stranger;\n\nclass Loader",
+                    &[method(
+                        "public function load($container)\n    {\n        $container->registerForAutoconfiguration(\\Acme\\Base::class);\n    }\n    public function noop()",
+                    )],
+                ),
+            ),
+            (
+                "app/Widget.php",
+                class(
+                    "use Acme\\Base;\n\nclass Widget extends Base",
+                    &[public("grow"), public("pingSaved"), public("helper")],
+                ),
+            ),
+            ("docs/events.md", "Saved\n".to_string()),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(listed_unused(&output), ["Widget::helper"]);
+}
+
+#[test]
 fn unused_leaves_alone_classes_whose_ancestor_somebody_looks_for() {
     let dir = unused_repo(
         "unused-registered",
