@@ -2,9 +2,10 @@
 It decides nothing about safety itself. Run it on a throwaway copy with a clean Git tree.
 Traits go in a Concerns folder beside the first copy: frameworks load every file in some folders as
 something else (Laravel Pennant treats each file in app/Features as a feature).
-Usage: apply_traits.py <binary> <app dir> [--trace]
+Usage: apply_traits.py <binary> <app dir> [--trace[=<log>]] [--git-dir=<dir> --work-tree=<dir>]
 --trace makes every moved method log its name to .git/lyrebird-reached when it runs, to count how many
-of them the app's tests reach."""
+of them the app's tests reach. --trace=<log> names that file as the running code sees it.
+--git-dir and --work-tree are for a copy whose Git data is kept outside it."""
 
 import json
 import pathlib
@@ -14,8 +15,11 @@ import sys
 from collections import defaultdict
 
 binary, root = sys.argv[1], pathlib.Path(sys.argv[2])
-tracing = "--trace" in sys.argv
-reached = (root / ".git" / "lyrebird-reached").resolve()
+options = dict(option.partition("=")[::2] for option in sys.argv[3:])
+git_dir = pathlib.Path(options.get("--git-dir", root / ".git"))
+work_tree = options.get("--work-tree", str(root))
+tracing = "--trace" in options
+reached = options.get("--trace") or (git_dir / "lyrebird-reached").resolve()
 CLASS = re.compile(r"^\s*(?:(?:abstract|final|readonly)\s+)*(?:class|trait|enum)\s+\w+")
 command = [binary, "scan", str(root), "--json", "--all"]
 report = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
@@ -40,8 +44,12 @@ def namespace(path):
 
 
 removed, used, created, taken = defaultdict(set), defaultdict(set), {}, set()
-methods = 0
+methods = skipped = 0
 for group in groups:
+    # A second group over the same lines would move a method that has already gone.
+    if any(removed[member["path"]] & set(range(member["start"] - 1, member["end"])) for member in group["members"]):
+        skipped += 1
+        continue
     first = group["members"][0]
     beside, source = pathlib.Path(first["path"]).parent, lines_of(first["path"])
     home = str(beside / "Concerns")
@@ -115,11 +123,12 @@ for path, contents in created.items():
     (root / path).parent.mkdir(exist_ok=True)
     (root / path).write_text(contents, errors="surrogateescape")
 
-changed = subprocess.run(["git", "-C", str(root), "diff", "--numstat"], capture_output=True, text=True, check=True)
+command = ["git", f"--git-dir={git_dir}", f"--work-tree={work_tree}", "diff", "--no-ext-diff", "--numstat"]
+changed = subprocess.run(command, capture_output=True, text=True, check=True)
 net = sum(int(row.split()[1]) - int(row.split()[0]) for row in changed.stdout.splitlines())
 net -= sum(contents.count("\n") for contents in created.values())
-(root / ".git" / "lyrebird-traits").write_text("\n".join(created))
+(git_dir / "lyrebird-traits").write_text("\n".join(created))
 print(
-    f"{len(groups)} traits, {methods} methods, predicted {sum(group['removable'] for group in groups)} "
-    f"lines removed, actually removed {net}"
+    f"{len(groups) - skipped} traits, {methods} methods, {skipped} skipped, predicted "
+    f"{sum(group['removable'] for group in groups)} lines removed, actually removed {net}"
 )
