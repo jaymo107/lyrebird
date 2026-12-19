@@ -3200,6 +3200,80 @@ fn unused_still_skips_a_class_with_a_parent_it_does_not_know() {
 }
 
 #[test]
+fn unused_leaves_alone_methods_named_after_a_trait_it_cannot_read() {
+    let send = "use Vendor\\Auth\\SendsEmails;";
+    let dir = unused_repo_of_methods(
+        "unused-trait-unread",
+        &[
+            ("app/Controller.php", class("class Controller", &[])),
+            (
+                "app/Forgot.php",
+                class(
+                    &format!("{send}\n\nclass Forgot extends Controller"),
+                    &[
+                        "    use SendsEmails;\n".to_string(),
+                        public("sendFailed"),
+                        method("private function sendNever()"),
+                        // Nothing in the trait's name is about totals.
+                        public("monthlyTotal"),
+                    ],
+                ),
+            ),
+            // The app's own trait puts the unread one into its users.
+            (
+                "app/Mails.php",
+                class(
+                    &format!("{send}\n\ntrait Mails"),
+                    &["    use SendsEmails;\n".to_string()],
+                ),
+            ),
+            (
+                "app/Invite.php",
+                class(
+                    "class Invite",
+                    &["    use Mails;\n".to_string(), public("emailInvite")],
+                ),
+            ),
+            // A parent's trait says nothing about the methods of its subclasses.
+            (
+                "app/Base.php",
+                class(
+                    &format!("{send}\n\nclass Base"),
+                    &["    use SendsEmails;\n".to_string()],
+                ),
+            ),
+            (
+                "app/Report.php",
+                class("class Report extends Base", &[public("sendReport")]),
+            ),
+            // An installed trait says what it calls.
+            (
+                "app/Order.php",
+                class(
+                    "use Vendor\\Audit\\Sends;\n\nclass Order",
+                    &["    use Sends;\n".to_string(), public("sendOrder")],
+                ),
+            ),
+            (
+                "vendor/vendor/audit/Sends.php",
+                class("namespace Vendor\\Audit;\n\ntrait Sends", &[]),
+            ),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        sorted(listed_unused(&output)),
+        [
+            "Forgot::monthlyTotal",
+            "Forgot::sendNever",
+            "Order::sendOrder",
+            "Report::sendReport"
+        ]
+    );
+}
+
+#[test]
 fn unused_reads_a_repository_that_declares_a_framework_type_as_its_own() {
     let dir = unused_repo_of_methods(
         "unused-hooks-own",

@@ -641,10 +641,58 @@ fn may_be_called(
     let outside = !outside.is_empty();
     users_unknown && !method.private
         || unknown && (subclass && !method.private || contract || outside && method.protected)
+        || !method.private && named_after_unread_trait(&method.name, class, by_name, vendor)
         || accessor
         || outside
             && (built_from_string(&method.name, strings)
                 || built_around_a_string(&method.name, strings))
+}
+
+/// Whether a trait that is neither declared nor installed, used here or by one of the app's own traits,
+/// shares a word with the method, as `Searchable` does with `shouldBeSearchable`. Leaving every method
+/// of such a class alone hid as much dead code as it cleared false marks.
+fn named_after_unread_trait<'a>(
+    method: &str,
+    class: &'a DeclaredClass,
+    by_name: &HashMap<&str, Vec<&'a DeclaredClass>>,
+    vendor: &Vendor,
+) -> bool {
+    let method = words(method);
+    let mut seen = HashSet::new();
+    let mut next = vec![class];
+    while let Some(class) = next.pop() {
+        let traits = class
+            .parents
+            .iter()
+            .zip(&class.qualified)
+            .filter(|(name, _)| !class.extends.contains(name) && !class.contracts.contains(name));
+        for (name, full) in traits {
+            if is_outside(name, full, class, by_name) {
+                if !vendor.knows(full) && !method.is_disjoint(&words(name)) {
+                    return true;
+                }
+            } else if seen.insert(name) {
+                next.extend(by_name.get(name.as_str()).into_iter().flatten());
+            }
+        }
+    }
+    false
+}
+
+/// The words of a name that say what it is about, plurals cut: `send` and `reset` in `sendResetLink`.
+fn words(name: &str) -> HashSet<String> {
+    let mut spaced = String::new();
+    for c in name.chars() {
+        if c.is_uppercase() {
+            spaced.push(' ');
+        }
+        spaced.extend(c.to_lowercase());
+    }
+    spaced
+        .split([' ', '_'])
+        .filter(|word| word.len() >= 4 && !matches!(*word, "trait" | "with"))
+        .map(|word| word.trim_end_matches('s').to_string())
+        .collect()
 }
 
 /// For each class and trait, the parents from outside the repository of everything that is one: a
