@@ -337,9 +337,9 @@ flowchart TD
     R --> S["Find repeated runs of statements<br/>and of template elements"]
     F --> P["Group them: exact, similar or related<br/>and estimate the lines a merge would save"]
     S --> P
-    P --> Q["Where functions differ in structure, count only<br/>the statements every copy shares"]
-    Q --> D["Rank, drop repeats, join template<br/>and script groups from the same files"]
-    D --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside)"]
+    P --> D["Rank and drop repeats. Where functions differ in structure,<br/>count only the statements every copy shares"]
+    D --> J["Join template and script groups<br/>from the same files, and rank again"]
+    J --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside)"]
     U --> O["Short text report, or --json"]
 ```
 
