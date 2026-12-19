@@ -53,6 +53,7 @@ pub struct Class {
 pub struct Method {
     pub name: String,
     pub lines: (usize, usize),
+    pub bytes: (usize, usize),
     /// Equal for methods with the same code; `None` when the method cannot be moved.
     pub identity: Option<u64>,
     pub modifiers: String,
@@ -84,11 +85,10 @@ struct Tokens {
 }
 
 fn hash(language: &Language, text: &str) -> u64 {
-    fold(
-        0xcbf29ce484222325 ^ language.id,
-        text.bytes().map(u64::from),
-    )
+    fold(SEED ^ language.id, text.bytes().map(u64::from))
 }
+
+pub const SEED: u64 = 0xcbf29ce484222325;
 
 pub fn fold(seed: u64, values: impl IntoIterator<Item = u64>) -> u64 {
     values
@@ -501,13 +501,19 @@ pub struct Leaf {
     pub text: String,
 }
 
-pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
+/// Where each token starts and a hash of its text.
+pub type Placed = Vec<(usize, u64)>;
+
+/// Also returns every token, so that a file is parsed once.
+pub fn leaves(language: &Language, source: &[u8]) -> (Vec<Leaf>, Placed) {
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let mut found = Vec::new();
+    let mut tokens = Placed::new();
     if let Some(tree) = parser.parse((language.prepare)(source), None) {
+        collect_tokens(language, tree.root_node(), source, &mut tokens);
         collect_leaves(
             language,
             tree.root_node(),
@@ -518,7 +524,35 @@ pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
             &mut found,
         );
     }
-    found
+    (found, tokens)
+}
+
+/// Every token but comments. Unlike the leaves it keeps operators, and a literal is taken whole so
+/// that the spaces inside it count.
+fn collect_tokens(language: &Language, node: Node, source: &[u8], found: &mut Placed) {
+    let kind = node.kind();
+    if language.comments.contains(&kind) {
+        return;
+    }
+    if node.child_count() > 0 && !language.literals.contains(&kind) {
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            collect_tokens(language, child, source, found);
+        }
+        return;
+    }
+    let mut written = source[node.byte_range()].to_vec();
+    if language.reflowed.contains(&kind) {
+        let words = written.split(u8::is_ascii_whitespace);
+        written = words
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(&b' ');
+    }
+    if !written.is_empty() {
+        let hash = fold(SEED, written.into_iter().map(u64::from));
+        found.push((node.start_byte(), hash));
+    }
 }
 
 fn collect_leaves(

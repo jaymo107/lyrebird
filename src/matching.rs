@@ -120,6 +120,11 @@ impl Member {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Group {
+    /// Stays the same until the code of a copy changes. Set when the group is described.
+    #[serde(default)]
+    pub id: String,
+    #[serde(skip)]
+    pub dismissed: bool,
     pub kind: Kind,
     pub tier: Tier,
     pub evidence: f64,
@@ -669,6 +674,8 @@ fn group(
     let lengths: Vec<usize> = members.iter().map(|m| m.end - m.start + 1).collect();
     let lines = *lengths.iter().max().expect("a group has members");
     Group {
+        id: String::new(),
+        dismissed: false,
         kind,
         tier,
         evidence,

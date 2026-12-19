@@ -11,7 +11,9 @@ CODE = ("functions", "statements")
 
 def groups(binary, folder, level):
     command = [binary, "scan", folder, "--json", "--all", "--level", level]
-    return json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)["groups"]
+    found = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)["groups"]
+    # An id that one build prints and the other does not is not a change to matching.
+    return [{key: value for key, value in group.items() if key != "id"} for group in found]
 
 
 def places(group):

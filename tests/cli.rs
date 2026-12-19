@@ -315,7 +315,7 @@ fn totals_count_each_line_once() {
         "{full}"
     );
 
-    let cut = full.find("[2]").unwrap() + 260;
+    let cut = full.find("[2 ").unwrap() + 260;
     let omitted = header(&["scan", "--budget", &cut.to_string()]);
     assert!(
         omitted.contains("# omitted 1 groups (~6 removable lines)"),
@@ -1290,7 +1290,7 @@ fn hidden_groups_leave_no_gap_in_the_numbers() {
     );
     let numbers: Vec<&str> = out
         .lines()
-        .filter_map(|line| line.strip_prefix('[')?.split(']').next())
+        .filter_map(|line| line.strip_prefix('[')?.split(' ').next())
         .collect();
     let expected: Vec<String> = (1..=numbers.len()).map(|n| n.to_string()).collect();
     assert_eq!(numbers, expected, "{out}");
@@ -2010,9 +2010,14 @@ fn a_component_copied_in_template_and_script_is_one_finding() {
     }
     let report = scan_dir(&dir, &[]);
     let out = text(&run_in(&["scan"], &dir));
+    let id = ids(&dir, &[]).remove(0);
+    assert!(dismiss(&dir, &[&id]).status.success());
+    let dismissed = ids(&dir, &[]);
+    std::fs::remove_file(dir.join(DISMISSED)).unwrap();
     write(&dir, "script-only.ts", GO_TO);
     let apart = scan_dir(&dir, &[]);
     std::fs::remove_dir_all(dir).unwrap();
+    assert!(dismissed.is_empty(), "{dismissed:?}");
 
     let groups = report["groups"].as_array().unwrap();
     let kinds = |groups: &[Value]| -> Vec<String> {
@@ -2021,7 +2026,7 @@ fn a_component_copied_in_template_and_script_is_one_finding() {
     };
     assert_eq!(kinds(groups), ["components"], "{report}");
     assert_eq!(groups[0]["members"].as_array().unwrap().len(), 8);
-    assert!(out.contains("[1] components x4, 19 lines each"), "{out}");
+    assert!(out.contains(" components x4, 19 lines each"), "{out}");
     assert!(
         out.contains("  messages.vue:4-11 goTo, 15-25 <div>\n"),
         "{out}"
@@ -4595,7 +4600,7 @@ fn scan_adds_nothing_when_every_copy_is_used() {
     let plain = text(&run_in(&["scan"], &dir));
     let json = text(&run_in(&["scan", "--json"], &dir));
     std::fs::remove_dir_all(dir).unwrap();
-    assert!(plain.contains("[1] functions x2"), "{plain}");
+    assert!(plain.contains(" functions x2"), "{plain}");
     assert!(!plain.contains("unused"), "{plain}");
     assert!(!json.contains("unused"), "{json}");
 }
@@ -4689,17 +4694,22 @@ fn deleting_ranks_above_a_bigger_merge() {
         ],
     );
     let plain = text(&run_in(&["scan"], &dir));
+    let found = entries(&plain);
+    let top = found[0].split([' ', ']']).nth(1).unwrap();
+    assert!(dismiss(&dir, &[top]).status.success());
+    let after = entries(&scan_text(&dir, &[]));
     std::fs::remove_dir_all(dir).unwrap();
-    let lines: Vec<&str> = plain.lines().collect();
-    assert!(lines[0].contains("~37 "), "{plain}");
+    assert!(plain.lines().next().unwrap().contains("~37 "), "{plain}");
     assert!(
-        lines[1].starts_with("[1] ") && lines[1].contains("~22 removable"),
+        found[0].starts_with("[1 ") && found[0].contains("~22 removable"),
         "{plain}"
     );
     assert!(
-        plain.contains("[2] functions x2, 15 lines each, ~15 removable"),
+        found[1].starts_with("[2 ")
+            && found[1].contains(" functions x2, 15 lines each, ~15 removable"),
         "{plain}"
     );
+    assert_eq!(after, found[1..]);
 }
 
 #[test]
@@ -4718,7 +4728,7 @@ fn scan_works_outside_a_git_repository() {
     let output = run_in(&["scan"], &dir);
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(text(&output).contains("[1] functions x2"));
+    assert!(text(&output).contains(" functions x2"));
     assert!(!text(&output).contains("unused"));
     assert!(output.stderr.is_empty(), "{output:?}");
 }
@@ -4729,7 +4739,7 @@ fn scan_no_unused_skips_the_check() {
     let plain = text(&run_in(&["scan", "--no-unused"], &dir));
     let json = text(&run_in(&["scan", "--no-unused", "--json"], &dir));
     std::fs::remove_dir_all(dir).unwrap();
-    assert!(plain.contains("[1] functions x2"), "{plain}");
+    assert!(plain.contains(" functions x2"), "{plain}");
     assert!(!plain.contains("unused"), "{plain}");
     assert!(!json.contains("unused"), "{json}");
 }
@@ -5205,7 +5215,7 @@ fn code_kept_apart_is_listed_only_with_all() {
         std::fs::remove_dir_all(dir).unwrap();
         let group = &report["groups"][0];
         assert_eq!(group["apart"].as_str(), apart, "{case}: {report}");
-        let listed = |output: &str| output.contains("\n[1] ");
+        let listed = |output: &str| output.contains("\n[1 ");
         assert!(listed(&all), "{case}: {all}");
         assert_eq!(listed(&default), apart.is_none(), "{case}: {default}");
         if let Some(reason) = apart {
@@ -5438,4 +5448,310 @@ fn generated_projects_keep_the_rules() {
         assert_eq!(whole[0]["tier"], "exact", "seed {seed}");
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+const DISMISSED: &str = ".lyrebird-dismissed";
+
+fn listing_pair(name: &str) -> std::path::PathBuf {
+    project(name, &[("A.php", listing("A")), ("B.php", listing("B"))])
+}
+
+fn scan_text(dir: &std::path::Path, extra: &[&str]) -> String {
+    text(&run_in(&[&["scan"], extra].concat(), dir))
+}
+
+fn ids(dir: &std::path::Path, extra: &[&str]) -> Vec<String> {
+    let report = scan_dir(dir, extra);
+    let groups = report["groups"].as_array().unwrap().iter();
+    groups
+        .map(|group| group["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn dismiss(dir: &std::path::Path, ids: &[&str]) -> Output {
+    run(&[&["dismiss"], ids, &["--root", dir.to_str().unwrap()]].concat())
+}
+
+/// The listed groups of a text report, each with its header and members.
+fn entries(output: &str) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
+    for line in output.lines() {
+        match entries.last_mut() {
+            _ if line.starts_with('[') => entries.push(line.to_string()),
+            Some(entry) if line.starts_with("  ") => *entry += line,
+            _ => {}
+        }
+    }
+    entries
+}
+
+fn copy_of_fixtures(name: &str) -> std::path::PathBuf {
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let path = entry.unwrap().path();
+            let target = to.join(path.file_name().unwrap());
+            match path.is_dir() {
+                true => copy(&path, &target),
+                false => drop(std::fs::copy(&path, &target).unwrap()),
+            }
+        }
+    }
+    let dir = temp_dir(name);
+    copy(std::path::Path::new(FIXTURES), &dir);
+    dir
+}
+
+#[test]
+fn dismissed_group_is_hidden_and_counted() {
+    let dir = listing_pair("dismiss-hidden");
+    let found = ids(&dir, &[]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let id = &found[0];
+    assert!(id.len() == 8 && u32::from_str_radix(id, 16).is_ok(), "{id}");
+    let before = scan_text(&dir, &[]);
+    assert!(before.contains(&format!("[1 {id}] ")), "{before}");
+
+    write(
+        &dir,
+        DISMISSED,
+        &format!("# why\n\n{id} two tables, on purpose\n"),
+    );
+    let after = scan_text(&dir, &[]);
+    let json = ids(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(!after.contains(id.as_str()), "{after}");
+    assert!(after.contains(" 0 groups, ~0 removable lines"), "{after}");
+    let footer = "# 1 dismissed group hidden (.lyrebird-dismissed)\n";
+    assert!(after.contains(footer), "{after}");
+    assert!(json.is_empty(), "{json:?}");
+}
+
+#[test]
+fn dismissed_group_is_not_counted_at_the_next_level() {
+    let dir = temp_dir("dismiss-next-level");
+    write(&dir, "A.php", &listing("A"));
+    let longer = listing("B").replace("$sort = ", "$this->log($request);\n        $sort = ");
+    write(&dir, "B.php", &longer);
+    let note = "more groups with --level similar";
+    let before = scan_text(&dir, &["--level", "exact"]);
+    assert!(before.contains(note), "{before}");
+    for id in ids(&dir, &[]) {
+        assert!(dismiss(&dir, &[&id]).status.success());
+    }
+    let after = scan_text(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(!after.contains(note), "{after}");
+}
+
+#[test]
+fn dismissal_survives_moved_lines_and_renamed_file() {
+    let dir = listing_pair("dismiss-survives");
+    let id = ids(&dir, &[]).remove(0);
+    assert!(dismiss(&dir, &[&id]).status.success());
+    let moved = listing("B")
+        .replace("class B\n{\n", "class B\n{\n\n    public $other;\n\n\n")
+        .replace(
+            "        $sort = ",
+            "        // newest first\n        $sort   =   ",
+        );
+    std::fs::remove_file(dir.join("B.php")).unwrap();
+    write(&dir, "Renamed.php", &moved);
+    let hidden = scan_text(&dir, &[]);
+    std::fs::remove_file(dir.join(DISMISSED)).unwrap();
+    let found = ids(&dir, &[]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(hidden.contains("# 1 dismissed group hidden"), "{hidden}");
+    assert_eq!(found, [id]);
+}
+
+#[test]
+fn dismissal_lapses_when_the_code_changes() {
+    let renamed_value = |class: &str| listing(class).replace("'desc'", "'asc'");
+    let other_operator = |class: &str| listing(class).replace("'created_at')", "'created_at' . 1)");
+    let flipped = |class: &str| other_operator(class).replace(" . 1)", " + 1)");
+    type Copies = Vec<(&'static str, String)>;
+    let cases: [(&str, Copies, Copies); 3] = [
+        ("token", vec![], vec![("A.php", renamed_value("A"))]),
+        (
+            "operator",
+            vec![
+                ("A.php", other_operator("A")),
+                ("B.php", other_operator("B")),
+            ],
+            vec![("A.php", flipped("A")), ("B.php", flipped("B"))],
+        ),
+        ("third copy", vec![], vec![("C.php", listing("C"))]),
+    ];
+    for (name, first, then) in cases {
+        let dir = listing_pair(&format!("dismiss-lapses-{}", name.replace(' ', "-")));
+        write_files(&dir, &first);
+        let id = ids(&dir, &[]).remove(0);
+        assert!(dismiss(&dir, &[&id]).status.success());
+        write_files(&dir, &then);
+        let found = ids(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(
+            !found.is_empty() && !found.contains(&id),
+            "{name}: {found:?}"
+        );
+    }
+}
+
+const CARD: &str = "export function Card({ items }) {
+  const total = items.length;
+  const label = total > 1 ? 'two or more' : 'one';
+  const names = items.map((item) => item.name).join(', ');
+  return (
+    <section className=\"card\">
+      <h2>All the items</h2>
+      <p title={names}>{label}</p>
+    </section>
+  );
+}
+";
+
+#[test]
+fn dismissal_counts_spaces_in_text_but_not_in_layout() {
+    let php = listing("A").replace("'desc'", "'newest first'");
+    let vue = template(PAGER);
+    let tsx = CARD.to_string();
+    for (name, file, source, from, to, kept) in [
+        ("string", "php", &php, "newest first", "newestfirst", false),
+        (
+            "markup",
+            "vue",
+            &vue,
+            "Where you are",
+            "Whereyou are",
+            false,
+        ),
+        ("jsx", "tsx", &tsx, "All the items", "All theitems", false),
+        (
+            "jsx string",
+            "tsx",
+            &tsx,
+            "two or more",
+            "two  or more",
+            false,
+        ),
+        (
+            "markup wrapped",
+            "vue",
+            &vue,
+            "Page {{",
+            "Page\n    {{",
+            true,
+        ),
+        (
+            "jsx wrapped",
+            "tsx",
+            &tsx,
+            ">All the items<",
+            ">\n        All the\n        items\n      <",
+            true,
+        ),
+    ] {
+        let dir = temp_dir(&format!("dismiss-spaces-{}", name.replace(' ', "-")));
+        let copies = [format!("A.{file}"), format!("B.{file}")];
+        for copy in &copies {
+            write(&dir, copy, source);
+        }
+        let id = ids(&dir, &[]).remove(0);
+        assert!(source.contains(from), "{name}");
+        for copy in &copies {
+            write(&dir, copy, &source.replace(from, to));
+        }
+        let found = ids(&dir, &[]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(found.contains(&id), kept, "{name}: {id} {found:?}");
+    }
+}
+
+#[test]
+fn from_continues_where_the_page_stopped() {
+    let whole = scan_text(std::path::Path::new(FIXTURES), &["--budget", "100000"]);
+    let first = scan_text(std::path::Path::new(FIXTURES), &["--budget", "800"]);
+    let next = first
+        .split("; next: --from ")
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+        .expect(&first);
+    assert!(first.contains(", or --all\n"), "{first}");
+    let rest = scan_text(
+        std::path::Path::new(FIXTURES),
+        &["--budget", "100000", "--from", next],
+    );
+    assert!(
+        entries(&rest)[0].starts_with(&format!("[{next} ")),
+        "{rest}"
+    );
+    assert_eq!([entries(&first), entries(&rest)].concat(), entries(&whole));
+}
+
+#[test]
+fn numbers_hold_after_a_dismissal() {
+    let dir = copy_of_fixtures("dismiss-numbers");
+    let whole = entries(&scan_text(&dir, &["--budget", "100000"]));
+    let id = whole[0].split([' ', ']']).nth(1).unwrap();
+    assert!(dismiss(&dir, &[id]).status.success());
+    let after = entries(&scan_text(&dir, &["--budget", "100000"]));
+    let from = entries(&scan_text(&dir, &["--budget", "100000", "--from", "3"]));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(after, whole[1..]);
+    assert_eq!(from, whole[2..]);
+}
+
+#[test]
+fn a_page_with_no_room_does_not_point_at_itself() {
+    let output = scan_text(std::path::Path::new(FIXTURES), &["--budget", "300"]);
+    assert!(
+        output.contains("use --all or a larger --budget"),
+        "{output}"
+    );
+}
+
+#[test]
+fn dismiss_writes_each_id_once_and_refuses_bad_ones() {
+    let dir = temp_dir("dismiss-writes");
+    write(&dir, DISMISSED, "# kept\n0000000a note");
+    assert!(
+        dismiss(&dir, &["0000000b", "0000000a", "0000000b"])
+            .status
+            .success()
+    );
+    let written = std::fs::read_to_string(dir.join(DISMISSED)).unwrap();
+    assert_eq!(written, "# kept\n0000000a note\n0000000b\n");
+    for bad in ["xyz", "a1b2c3d", "A1B2C3D4G", "0000000g"] {
+        let output = dismiss(&dir, &["0000000c", bad]);
+        assert_eq!(output.status.code(), Some(2), "{bad}: {output:?}");
+        let unchanged = std::fs::read_to_string(dir.join(DISMISSED)).unwrap();
+        assert_eq!(unchanged, written, "{bad}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn from_that_cannot_be_served_is_an_error() {
+    for extra in [
+        &["--from", "99"][..],
+        &["--from", "0"],
+        &["--from", "2", "--json"],
+    ] {
+        let output = run_in(&[&["scan"], extra].concat(), std::path::Path::new(FIXTURES));
+        assert_eq!(output.status.code(), Some(2), "{extra:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{extra:?}: {output:?}");
+    }
+}
+
+#[test]
+fn unused_ignores_names_written_in_a_dismissal() {
+    let parcel = class("class Parcel", &[priced("priceFor", "parcel")]);
+    let note = "0000000a priceFor stays\n".to_string();
+    let dir = unused_repo_of_methods("dismiss-note", &[("Parcel.php", parcel)]);
+    write(&dir, DISMISSED, &note);
+    git(&dir, &["add", "-A"]);
+    let output = text(&run_in(&["unused"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.contains("priceFor"), "{output}");
 }

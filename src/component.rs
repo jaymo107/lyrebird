@@ -1,3 +1,4 @@
+use crate::in_parallel;
 use crate::language::{self, Import, Language};
 use crate::matching::{Group, Kind, Match, Member, Tier};
 use crate::unit::{self, Leaf};
@@ -17,6 +18,7 @@ const ALIGNED_AT_MOST: usize = 4_000_000;
 
 struct File {
     source: Vec<u8>,
+    tokens: unit::Placed,
     imports: Vec<Import>,
     leaves: Vec<Leaf>,
 }
@@ -46,19 +48,49 @@ impl<'a> Files<'a> {
             .expect("a group comes from one of the languages of its files")
     }
 
+    fn read(&self, path: &str, markup: bool) -> File {
+        let source = std::fs::read(self.root.join(path)).unwrap_or_default();
+        let language = self.language(path, markup);
+        let (leaves, tokens) = unit::leaves(language, &source);
+        File {
+            leaves,
+            tokens,
+            imports: (language.imports)(&String::from_utf8_lossy(&source)),
+            source,
+        }
+    }
+
     fn load(&mut self, members: &[Member], markup: bool) {
         for member in members {
-            if self.files[usize::from(markup)].contains_key(&member.path) {
-                continue;
+            if !self.files[usize::from(markup)].contains_key(&member.path) {
+                let file = self.read(&member.path, markup);
+                self.files[usize::from(markup)].insert(member.path.clone(), file);
             }
-            let source = std::fs::read(self.root.join(&member.path)).unwrap_or_default();
-            let language = self.language(&member.path, markup);
-            let file = File {
-                leaves: unit::leaves(language, &source),
-                imports: (language.imports)(&String::from_utf8_lossy(&source)),
-                source,
-            };
-            self.files[usize::from(markup)].insert(member.path.clone(), file);
+        }
+    }
+
+    /// `load` for every group at once, on several threads.
+    pub fn load_all(&mut self, groups: &[Group]) {
+        let mut wanted: Vec<(bool, &str)> = groups
+            .iter()
+            .flat_map(|group| match group.kind {
+                Kind::Components => group.parts.iter().collect(),
+                _ => vec![group],
+            })
+            .flat_map(|group| {
+                let markup = group.kind.is_markup();
+                group
+                    .members
+                    .iter()
+                    .map(move |member| (markup, member.path.as_str()))
+            })
+            .filter(|&(markup, path)| !self.files[usize::from(markup)].contains_key(path))
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let read = in_parallel(&wanted, |_, &(markup, path)| self.read(path, markup));
+        for (&(markup, path), file) in wanted.iter().zip(read) {
+            self.files[usize::from(markup)].insert(path.to_string(), file);
         }
     }
 
@@ -79,6 +111,15 @@ impl<'a> Files<'a> {
             }
         }
         parts
+    }
+
+    /// A hash of a member's tokens, which comments and layout are no part of.
+    pub fn fingerprint(&mut self, member: &Member, markup: bool) -> u64 {
+        self.load(std::slice::from_ref(member), markup);
+        let tokens = &self.files[usize::from(markup)][&member.path].tokens;
+        let from = tokens.partition_point(|token| token.0 < member.bytes.0);
+        let to = tokens.partition_point(|token| token.0 < member.bytes.1);
+        unit::fold(unit::SEED, tokens[from..to].iter().map(|token| token.1))
     }
 
     /// The variables a run of a function's statements gives a value that the rest of the function
@@ -133,6 +174,8 @@ impl<'a> Files<'a> {
     pub fn worth_merging(&mut self, member: &Member, matches: &[(Member, Match)]) -> bool {
         let lines = |member: &Member| member.end - member.start + 1;
         let mut group = Group {
+            id: String::new(),
+            dismissed: false,
             kind: Kind::Elements,
             tier: Tier::Similar,
             evidence: 0.0,
@@ -241,6 +284,8 @@ fn component(ranked: Vec<Group>) -> Group {
     let exact = parts.iter().all(|part| part.tier == Tier::Exact);
     let apart = parts.iter().all(|part| part.apart.is_some());
     Group {
+        id: String::new(),
+        dismissed: false,
         kind: Kind::Components,
         tier: if exact { Tier::Exact } else { Tier::Similar },
         evidence: parts

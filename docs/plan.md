@@ -194,7 +194,8 @@ After the change the default report drops from 21 to 10 groups on Firefly III, a
 
 One binary, used everywhere: by hand, by agents, on a cron, in CI.
 
-    lyrebird scan [path] [--only app/Actions] [--budget 8000] [--all] [--json] [--no-unused]   what is duplicated here?
+    lyrebird scan [path] [--only app/Actions] [--budget 8000] [--all] [--from 22] [--json] [--no-unused]   what is duplicated here?
+    lyrebird dismiss <id>... [--root .]                                          leave this group alone
     lyrebird check <file>... [--root .] [--fail]                                 is there already something like this?
     lyrebird check --changed[=BASE] [--root .] [--fail]                          which copies did I not change?
     lyrebird compare before.json after.json                                      did it go down? (totals only)
@@ -343,7 +344,7 @@ After that, fix what real use turns up. Exact rules in the tool's own arithmetic
 
 ## Next
 
-1. Paging: `scan --from 22` continues where the last page stopped.
+1. ~~Paging: `scan --from 22` continues where the last page stopped.~~ Done.
 2. ~~Agent-in-the-loop test~~ Done, see below. The `statements xN` listing in `check <file>` now stops at 3 members plus "+N more" (agents ignored it all 10 times it appeared). Open from it: try one line saying what `exact` means, judged by a rerun of that test.
 3. Python connector. Check: no changes outside `language.rs` and tests.
 4. ~~A planter for TypeScript~~ Done: `spike/plant_ts.py`. It cuts functions out by indentation, so its figures still do not compare directly with PHP's.
@@ -360,6 +361,6 @@ Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read 
 
 Later, all without AI:
 - **Roll-ups.** Classes or folders that share several groups, shown as one line (`Actions/Orders <-> Actions/Refunds: 6 groups`), so related findings read as one refactor. Built from the groups, not a separate folder-level match, which would miss duplicates across folders.
-- **Dismissals.** A way to mark a group "leave this alone" so it stops returning to the top.
+- ~~**Dismissals.**~~ Done: `lyrebird dismiss <id>`. The id is a hash of the copies' tokens, operators included and comments and layout not; spaces inside strings and text count. Not yet for `unused` items or `check` matches.
 
 Left out for now: AI filtering of results, embeddings, caching, CI templates, visual map.
