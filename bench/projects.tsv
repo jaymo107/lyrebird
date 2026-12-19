@@ -1,9 +1,23 @@
-# name	repo	commit	folders	planted copies (kind:folder, kind php or vue, or -)
-BookStack	https://github.com/BookStackApp/BookStack.git	bb541b772bb873079c7fcd67ad96daa71812a1d0	app	php:app
-koel	https://github.com/koel/koel.git	071385a7ea1055f786e8cde55a5f105dcd672d6e	app,resources	php:app,vue:resources
-snipe-it	https://github.com/grokability/snipe-it.git	4e0fa4acbc0216c35f7ae9982c3e05ed0dfbe1df	app	php:app
-firefly-iii	https://github.com/firefly-iii/firefly-iii.git	c6ce496b446f6378cb8a2d8cb699954c8f8c99f5	app	php:app
-monica	https://github.com/monicahq/monica.git	87cd09504f74a3fb224c3a6c87c29e58dc2079d8	app	-
-pixelfed	https://github.com/pixelfed/pixelfed.git	665d9f9cc4fc63c842f7c89aa938befe212581ee	app,resources	vue:resources
-framework	https://github.com/laravel/framework.git	3fa59abbd943a7a4746773738417ffdf5bcd3ecd	src	-
-server	https://github.com/nextcloud/server.git	4e636245a2f7935fc4b865f8d529f8623156a681	apps	-
+# name	repo	commit	folders	planted copies (kind:folder, kind php, vue or ts, or -)	tier (quick or full)
+BookStack	https://github.com/BookStackApp/BookStack.git	bb541b772bb873079c7fcd67ad96daa71812a1d0	app,resources	php:app	quick
+koel	https://github.com/koel/koel.git	071385a7ea1055f786e8cde55a5f105dcd672d6e	app,resources	php:app,vue:resources,ts:resources	quick
+snipe-it	https://github.com/grokability/snipe-it.git	4e0fa4acbc0216c35f7ae9982c3e05ed0dfbe1df	app	php:app	full
+firefly-iii	https://github.com/firefly-iii/firefly-iii.git	c6ce496b446f6378cb8a2d8cb699954c8f8c99f5	app	php:app	full
+monica	https://github.com/monicahq/monica.git	87cd09504f74a3fb224c3a6c87c29e58dc2079d8	app	-	full
+pixelfed	https://github.com/pixelfed/pixelfed.git	665d9f9cc4fc63c842f7c89aa938befe212581ee	app,resources	vue:resources,ts:resources	full
+framework	https://github.com/laravel/framework.git	3fa59abbd943a7a4746773738417ffdf5bcd3ecd	src	-	full
+server	https://github.com/nextcloud/server.git	4e636245a2f7935fc4b865f8d529f8623156a681	apps	-	full
+solidtime	https://github.com/solidtime-io/solidtime.git	c7afc0c22bed7559b2078ad5e484cf38d946ae18	app,resources	vue:resources,ts:resources	quick
+sharp	https://github.com/code16/sharp.git	40803c027de6a50ec585d1b886e41550f24e5d7b	src,resources	vue:resources,ts:resources	quick
+uptime-kita	https://github.com/syofyanzuhad/uptime-kita.git	32b92871a29505bf1dfc570a9800addc993863e4	app,resources	vue:resources,ts:resources	quick
+vue-starter-kit	https://github.com/laravel/vue-starter-kit.git	2ef8fbdbaea42d5a297acf398f5b44b188833a2b	app,resources	vue:resources,ts:resources	quick
+pingcrm	https://github.com/inertiajs/pingcrm.git	59c77d038f47758417119c28d840025caa9aac6d	app,resources	vue:resources	quick
+Lychee	https://github.com/LycheeOrg/Lychee.git	90b513894e88faf074108d7e9f807df67290a76d	app,resources	vue:resources,ts:resources	full
+InvoiceShelf	https://github.com/InvoiceShelf/InvoiceShelf.git	59a418750d0869542a9ddc09d04d095de53a8257	app,resources	vue:resources,ts:resources	full
+traewelling	https://github.com/Traewelling/traewelling.git	ff9ec9161741529563e1560f09e04a51f0f75ca8	app,resources	vue:resources,ts:resources	full
+statamic	https://github.com/statamic/cms.git	4acfa1418834870f0ce1c1d5bc07bd4cada2970a	src,resources	vue:resources,ts:resources	full
+mixpost	https://github.com/inovector/mixpost.git	41f3dcc4b7d6a2141db7b1112efde33d2d19df2f	src,resources	vue:resources	full
+larasend	https://github.com/savvyagents/larasend.git	d87b198cea1bf05a6611ccc87a9f75c6440001a0	app,resources	vue:resources	full
+monica5	https://github.com/monicahq/monica.git	dab74273acc5c9e0ba713a9f7c2c71c24ab16993	app,resources	vue:resources	full
+vitepress	https://github.com/vuejs/vitepress.git	9ef5c7c7c58a90a8de7db6a799c9e8b8e06c257f	src	vue:src,ts:src	full
+jetstream	https://github.com/laravel/jetstream.git	dc4495fa2a2b3610e0d0b6fa59582c311d7e007b	src,stubs	vue:stubs	full
