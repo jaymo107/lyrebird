@@ -3602,6 +3602,36 @@ fn unused_words_code_outside_callers_may_use() {
 }
 
 #[test]
+fn unused_takes_a_named_package_with_no_type_for_a_library() {
+    let cases = [
+        ("named", "{\"name\": \"acme/kit\"}", true),
+        ("unnamed", "{\"require\": {}}", false),
+        (
+            "project",
+            "{\"name\": \"acme/app\", \"type\": \"project\"}",
+            false,
+        ),
+    ];
+    for (case, manifest, library) in cases {
+        let dir = unused_repo(
+            &format!("unused-untyped-{case}"),
+            &[
+                ("composer.json", manifest.to_string()),
+                ("src/Inner.php", class("class Inner", &[public("tidyUp")])),
+                ("classes.txt", "Inner\n".to_string()),
+            ],
+        );
+        let out = text(&run_in(&["unused"], &dir));
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            out.contains("This is a library, so outside code may call any of these."),
+            library,
+            "{case}: {out}"
+        );
+    }
+}
+
+#[test]
 fn unused_under_a_folder_still_reads_the_whole_repository() {
     let dir = unused_repo(
         "unused-folder",

@@ -118,9 +118,11 @@ pub fn named_in_config(path: &str, text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Composer takes a package with no `type` to be a library, and only a named one can be published.
 pub fn is_library(manifest: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(manifest)
-        .is_ok_and(|manifest| manifest["type"] == "library")
+    serde_json::from_slice::<serde_json::Value>(manifest).is_ok_and(|manifest| {
+        manifest["type"] == "library" || manifest["type"].is_null() && manifest["name"].is_string()
+    })
 }
 
 /// Plugin and module hosts: code here is there to be called by code that is not in the repository.
