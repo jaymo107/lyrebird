@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use unit::Parsed;
 
 macro_rules! output {
@@ -147,25 +148,35 @@ fn read(path: &Path) -> Vec<u8> {
     })
 }
 
-/// Runs `work` over the items on several threads and returns the results in the items' order.
+/// Runs `work` over the items on several threads and returns the results in the items' order. Each
+/// thread takes the next item when it is free, because large files tend to sit next to each other.
 fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sync) -> Vec<R> {
-    let chunk = items
-        .len()
-        .div_ceil(std::thread::available_parallelism().map_or(1, usize::from))
-        .max(1);
+    on_threads(usize::MAX, items, work)
+}
+
+/// `in_parallel` on at most `limit` threads.
+fn on_threads<T: Sync, R: Send>(
+    limit: usize,
+    items: &[T],
+    work: impl Fn(usize, &T) -> R + Sync,
+) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(limit)
+        .min(items.len());
+    let next = &AtomicUsize::new(0);
     let work = &work;
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = items
-            .chunks(chunk)
-            .enumerate()
-            .map(|(number, part)| {
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
                 std::thread::Builder::new()
                     .stack_size(STACK_BYTES)
                     .spawn_scoped(scope, move || {
-                        part.iter()
-                            .enumerate()
-                            .map(|(offset, item)| work(number * chunk + offset, item))
-                            .collect::<Vec<_>>()
+                        std::iter::from_fn(|| {
+                            let at = next.fetch_add(1, Ordering::Relaxed);
+                            Some((at, work(at, items.get(at)?)))
+                        })
+                        .collect::<Vec<_>>()
                     })
                     .expect("thread starts")
             })
@@ -174,7 +185,9 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sy
             .into_iter()
             .flat_map(|handle| handle.join().expect("work does not panic"))
             .collect()
-    })
+    });
+    done.sort_unstable_by_key(|(at, _)| *at);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 fn load(

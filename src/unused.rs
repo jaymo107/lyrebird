@@ -1,9 +1,10 @@
 //! `unused`: classes, functions and methods whose name is written nowhere else in the repository.
 
 use crate::language::{self, Declarations, Declared, DeclaredClass, Language, Vendor};
-use crate::{changed::git, discover, in_parallel, read, unit};
+use crate::{changed::git, discover, in_parallel, on_threads, read, unit};
 use ignore::WalkBuilder;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,8 @@ const SNIFFED: usize = 8000;
 /// Larger files are generated. Parsing them for comments costs seconds, and keeping the comments only
 /// counts more mentions.
 const PARSED_UP_TO: usize = 1 << 20;
+/// More threads than this opening `vendor/`'s small files at once mostly wait on each other.
+const READERS: usize = 4;
 
 #[derive(Serialize)]
 pub struct Unused {
@@ -47,6 +50,8 @@ struct Declaring {
     registered: HashSet<String>,
     /// Built endings from files that call by a built name.
     endings: HashSet<String>,
+    /// Files already parsed, by their path from the repository, with comments blanked for counting.
+    blanked: HashMap<String, Vec<u8>>,
 }
 
 fn repository(root: &Path) -> Result<PathBuf, String> {
@@ -242,15 +247,28 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
             .to_string_lossy()
             .into_owned()
     };
-    let found: Vec<Option<(String, String, Declarations)>> = in_parallel(&paths, |_, path| {
+    let found = in_parallel(&paths, |_, path| {
         let language =
             language::for_path(languages, path).find(|language| language.declarations.is_some())?;
         let repo_path = relative(path, top);
-        let declared = unit::declarations(language, &repo_path, &read(path))?;
-        Some((relative(path, root), repo_path, declared))
+        let mut source = read(path);
+        // Only where this is all `count` would do to the file itself. An empty one may be
+        // unreadable, which `count` should report as well.
+        let countable = language::for_path(languages, path).count() == 1
+            && !source.is_empty()
+            && !binary(&source)
+            && parsed_for_comments(language, &source);
+        let declared = match countable {
+            true => unit::declarations_and_blank(language, &repo_path, &mut source)?,
+            false => unit::declarations(language, &repo_path, &source)?,
+        };
+        let blanked = countable.then_some(source);
+        Some((relative(path, root), repo_path, declared, blanked))
     });
     let mut all = Declaring::default();
-    for (path, repo_path, declared) in found.into_iter().flatten() {
+    for (path, repo_path, declared, blanked) in found.into_iter().flatten() {
+        all.blanked
+            .extend(blanked.map(|source| (repo_path.clone(), source)));
         let first = all.classes.len();
         all.class_paths.extend(
             declared
@@ -349,12 +367,6 @@ fn dependencies(languages: &[Language], top: &Path, mut wanted: Vec<String>) -> 
         let paths = walk
             .filter_map(Result::ok)
             .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
-            // Larger files are data, such as a language detector's tables.
-            .filter(|entry| {
-                entry
-                    .metadata()
-                    .is_ok_and(|meta| meta.len() <= PARSED_UP_TO as u64)
-            })
             .map(ignore::DirEntry::into_path);
         for path in paths {
             let Some(found) =
@@ -374,12 +386,21 @@ fn dependencies(languages: &[Language], top: &Path, mut wanted: Vec<String>) -> 
         }
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
-    let outlines = in_parallel(&files, |_, (path, ..)| language::outline(&read(path)));
+    let outlines = on_threads(READERS, &files, |_, (path, ..)| {
+        let source = read(path);
+        // Larger files are data, such as a language detector's tables.
+        (source.len() <= PARSED_UP_TO).then(|| language::outline(&source))
+    });
 
     let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut in_package: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut queue: Vec<usize> = Vec::new();
+    let mut queued = vec![false; files.len()];
     for (at, ((_, _, package), outline)) in files.iter().zip(&outlines).enumerate() {
+        let Some(outline) = outline else {
+            queued[at] = true;
+            continue;
+        };
         for name in &outline.types {
             declaring.entry(name).or_default().push(at);
         }
@@ -390,7 +411,6 @@ fn dependencies(languages: &[Language], top: &Path, mut wanted: Vec<String>) -> 
     }
 
     let mut parsed: Vec<Option<Declarations>> = files.iter().map(|_| None).collect();
-    let mut queued = vec![false; files.len()];
     let mut seen = HashSet::new();
     // Each full name's parents, and the files that declare it.
     let mut types: HashMap<String, (Vec<String>, Vec<usize>)> = HashMap::new();
@@ -480,36 +500,54 @@ fn mentions(
         }
     }
     let counted = in_parallel(&files, |_, name| {
-        count(languages, &top.join(name), &wanted, &accessors)
+        let path = top.join(name);
+        let source = match declaring.blanked.get(name) {
+            Some(blanked) => Cow::Borrowed(blanked),
+            None => Cow::Owned(without_comments(languages, &path)?),
+        };
+        Some(count(&path, &source, &wanted, &accessors))
     });
     let mut total: HashMap<String, usize> = HashMap::new();
-    for (name, count) in counted.into_iter().flatten() {
+    for (name, count) in counted.into_iter().flatten().flatten() {
         *total.entry(name.to_string()).or_default() += count;
     }
     Ok(total)
 }
 
+fn binary(source: &[u8]) -> bool {
+    source.iter().take(SNIFFED).any(|byte| *byte == 0)
+}
+
+fn parsed_for_comments(language: &Language, source: &[u8]) -> bool {
+    source.len() <= PARSED_UP_TO && !language.minified(source)
+}
+
+/// The file as it is counted, unless it is not text.
+fn without_comments(languages: &[Language], path: &Path) -> Option<Vec<u8>> {
+    if !path.is_file() {
+        return None;
+    }
+    let mut source = read(path);
+    if binary(&source) {
+        return None;
+    }
+    for language in language::for_path(languages, path) {
+        if parsed_for_comments(language, &source) {
+            unit::blank_comments(language, &mut source);
+        }
+    }
+    Some(source)
+}
+
 fn count<'a>(
-    languages: &[Language],
     path: &Path,
+    source: &[u8],
     wanted: &'a HashSet<String>,
     accessors: &HashMap<String, Vec<String>>,
 ) -> HashMap<&'a str, usize> {
     let mut counts = HashMap::new();
-    if !path.is_file() {
-        return counts;
-    }
-    let mut source = read(path);
-    if source.iter().take(SNIFFED).any(|byte| *byte == 0) {
-        return counts;
-    }
-    for language in language::for_path(languages, path) {
-        if source.len() <= PARSED_UP_TO && !language.minified(&source) {
-            unit::blank_comments(language, &mut source);
-        }
-    }
     let mut spelling = String::new();
-    let text = String::from_utf8_lossy(&source);
+    let text = String::from_utf8_lossy(source);
     let is_template = path
         .extension()
         .is_some_and(|extension| extension == "twig");

@@ -128,6 +128,23 @@ pub fn declarations(language: &Language, path: &str, source: &[u8]) -> Option<De
     Some(find(path, tree.root_node(), source))
 }
 
+/// `declarations`, then `blank_comments` from the same tree, so that a file is parsed once.
+pub fn declarations_and_blank(
+    language: &Language,
+    path: &str,
+    source: &mut [u8],
+) -> Option<Declarations> {
+    let find = language.declarations?;
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language.grammar)
+        .expect("grammar matches the tree-sitter version");
+    let tree = parser.parse((language.prepare)(source), None)?;
+    let found = find(path, tree.root_node(), source);
+    blank(language, tree.root_node(), source);
+    Some(found)
+}
+
 /// Overwrites comments with spaces, so that what they say does not count as written.
 pub fn blank_comments(language: &Language, source: &mut [u8]) {
     let mut parser = Parser::new();
@@ -137,7 +154,11 @@ pub fn blank_comments(language: &Language, source: &mut [u8]) {
     let Some(tree) = parser.parse((language.prepare)(source), None) else {
         return;
     };
-    let mut todo = vec![tree.root_node()];
+    blank(language, tree.root_node(), source);
+}
+
+fn blank(language: &Language, root: Node, source: &mut [u8]) {
+    let mut todo = vec![root];
     while let Some(node) = todo.pop() {
         if language.comments.contains(&node.kind()) {
             source[node.byte_range()].fill(b' ');
