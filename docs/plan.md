@@ -200,7 +200,7 @@ One binary, used everywhere: by hand, by agents, on a cron, in CI.
 
 - `check` is the one agents run while writing code. `--fail` exits 1 when there is a match, for CI and hooks.
 - `check --changed` compares with the old contents of changed files, so a copy is still recognised after a big edit. A match is strong when it has every line the edit removed (names and values kept, variables blanked), or for a pure insertion the same two neighbouring lines. Comment, layout and variable-name edits are ignored. `--fail` only counts strong matches.
-- `scan` ranks by lines a merge would save. Passages: repeated lines, minus 4 for the new function and 1 per call, or 5 per call when the passage can return early, because every caller must then check and return. Functions: repeated lines x similarity, minus 3 per copy unless the structure is identical. The costs are estimates, checked by reading groups in a private Laravel app, Monica and Firefly III. About a quarter to a third of groups save nothing; text output only counts them. `related` groups are not hidden for saving nothing. Leaving a passage with `continue` or `break` is not counted as an early return, so those savings read high: 5 of 713 passages in the same three projects.
+- `scan` ranks by lines a merge would save. Passages: repeated lines, minus 4 for the new function and 1 per call, or 5 per call when the passage can return early, because every caller must then check and return. Functions: repeated lines x similarity, minus 3 per copy unless the structure is identical. The costs are estimates, checked by reading groups in Monica and Firefly III. About a quarter to a third of groups save nothing; text output only counts them. `related` groups are not hidden for saving nothing. Leaving a passage with `continue` or `break` is not counted as an early return, so those few savings read high.
 - Identical PHP methods are priced as a trait instead: the repeated lines, minus 8 for the trait file, 1 per class for its `use`, and 1 per class in another namespace for the import. Methods held by the same classes share one trait. This replaces the groups made of the same code, and when a trait would save under five lines (the same floor as templates) they save nothing. See "Trait moves" below.
 - The `~N removable lines` total counts each source line once. Groups are walked in rank order and each earns its saving times the share of its lines no earlier group has claimed, because a function group and the passages inside it, or a component and its parts, would otherwise count the same lines twice. Per-group numbers do not change. On six public apps the total fell 3-12%: BookStack 2,949 to 2,846, Koel 1,960 to 1,891, Snipe-IT 28,311 to 25,339, Firefly III 21,484 to 19,140, Monica 14,432 to 12,669, Pixelfed 15,425 to 13,925 (`scan`, default level). A passage group with copies both inside and outside a duplicated function earns a little less than a merge would save, so the total errs low.
 - `compare` refuses reports from different versions, because what counts as removable can change.
@@ -250,18 +250,22 @@ Crates: tree-sitter, tree-sitter-php, tree-sitter-typescript, tree-sitter-html, 
 
 TypeScript, JavaScript and Vue scripts share one token space, so a copy moved between them is found. What the second language settled:
 - Variables and called functions share one node kind (`identifier`), so `called` looks at the parent. Python will need the same.
-- The PHP thresholds carry over. Planted copies, up to 300 functions per app, cut out and edited as text rather than with a parser, so not directly comparable with the PHP table:
+- The PHP thresholds carry over. Planted copies of up to 300 TypeScript functions per project, from `.ts` files and `<script lang="ts">` blocks, cut out and edited as text rather than with a parser, so not directly comparable with the PHP table. Koel and solidtime are the tuning set from here on; `bench/run.py --recall <binary>` prints each project.
 
-| Edit | Private Vue app | Koel |
-|---|---|---|
-| drift medium | 83% | 75% |
-| method names changed | 90% | 87% |
-| one line added | 91% | 85% |
-| one statement removed | 91% | 89% |
-| pasted into bigger function | 79% | 80% |
-| renamed variables | 98% | 95% |
-| three lines added | 91% | 85% |
-| two statements swapped | 91% | 93% |
+| Edit | Koel | solidtime | Held back (7) |
+|---|---|---|---|
+| variables and literals renamed | 93% | 94% | 87-98% |
+| method names changed | 95% | 95% | 94-98% |
+| property names changed | 94% | 91% | 89-98% |
+| type names changed | 96% | 97% | 96-100% |
+| one line added | 87% | 85% | 75-95% |
+| three lines added | 81% | 80% | 68-91% |
+| one statement removed | 67% | 67% | 56-74% |
+| two statements swapped | 79% | 81% | 79-90% |
+| pasted into a bigger function | 97% | 98% | 93-100% |
+| drift light | 87% | 85% | 67-95% |
+| drift medium | 66% | 66% | 59-76% |
+| drift heavy | 45% | 52% | 41-62% |
 
 Functions nested inside each other never match. Before that rule, a composable matched its own callbacks.
 
@@ -271,45 +275,43 @@ JSX inside a Vue script (`lang="tsx"`) is not understood: those functions are mi
 - Templates have their own matcher and rarity weights. Sharing them would change which functions match.
 - Tag and attribute names stay in the shape; values and text are the names. Closing tags count, otherwise blocks nested differently look identical.
 - An `<svg>` is one token. Icons otherwise match each other.
-- Cost of a merge: the new file, props (page state it reads, plus what differs between copies), an import and a tag per use. Common tags line up by chance, so only stretches of eight or more neighbours count as shared. The saving is multiplied by the similarity, and under five lines counts as none: of 25 such groups read by hand, none was worth merging.
+- Cost of a merge: the new file, props (page state it reads, plus what differs between copies), an import and a tag per use. Common tags line up by chance, so only stretches of eight or more neighbours count as shared. The saving is multiplied by the similarity, and under five lines counts as none, because such groups were not worth merging when read by hand.
 
-Planted copies of blocks with 12 or more tags and attributes, up to 300 per app. "Tuned" and "held back" give the range over the projects in that set (one private app and Koel; GitLab, Nextcloud, Pixelfed, VitePress, Jetstream and two private apps):
+Planted copies of blocks with 12 or more tags and attributes, up to 300 per project. Templates were tuned on Koel; the other ten projects were held back. `bench/run.py --recall <binary>`:
 
-| Edit | Target | Tuned (2) | Held back (7) |
+| Edit | Target | Koel | Held back (10) |
 |---|---|---|---|
-| text and values changed | 95% | 96-99% | 96-100% |
-| class lists changed | 95% | 99% | 94-100% |
-| one attribute added | 90% | 95-98% | 88-99% |
-| one attribute removed | 90% | 93-95% | 86-98% |
-| one element added | 90% | 95-98% | 88-99% |
-| one element removed | 75% | 90-91% | 83-97% |
-| wrapped in an element | 85% | 94-98% | 86-98% |
-| two siblings swapped | 85% | 95-96% | 75-98% |
-| pasted into a bigger template | 80% | 98-99% | 97-100% |
-| several at once | 75% | 83-84% | 66-89% |
+| text and values changed | 95% | 100% | 88-100% |
+| class lists changed | 95% | 100% | 88-100% |
+| one attribute added | 90% | 98% | 87-100% |
+| one attribute removed | 90% | 96% | 81-99% |
+| one element added | 90% | 98% | 87-98% |
+| one element removed | 75% | 90% | 74-94% |
+| wrapped in an element | 85% | 98% | 85-98% |
+| two siblings swapped | 85% | 97% | 90-95% |
+| pasted into a bigger template | 80% | 100% | 95-100% |
+| several at once | 75% | 85% | 66-83% |
 
-The lows are Jetstream, which has only 36 blocks. Without the size limit, recall is 55-91%.
+Monica 5.x is the low end of most rows. With no minimum block size (`SMALLEST=0 spike/plant_vue.py`), recall is 35-96% over 13 projects.
 
-Precision, 64 listed groups read by hand in eight projects: 19 worth merging, 43 real copies not worth it, 2 coincidences. The target was 60% worth merging, so this misses it; the coincidence target (15%) is met. Above 30 lines, 12 of 23 were worth merging. The formula above was chosen using these labels, so expect a little worse on new projects.
+The precision of template groups is not yet reliably measured (`bench/LABELS.md`). The target is 60% worth merging. The formula above was chosen from an earlier round of hand reading.
 
-Estimates against 24 real merges: about 1,900 lines estimated, 2,450 deleted, 9 within 30%. Most miss low, because a merge often takes more script with it than the part that matched.
+Estimates against 12 real refactor commits in Koel, solidtime and InvoiceShelf, each picked because `scan` flags the code beforehand (`spike/history.py estimates <binary>`): 692 lines estimated, 1,259 removed, 3 within 30%. Most miss low, and three were priced at 2 lines or fewer.
 
-`check --changed` on real history: "repeated edits" are template lines changed the same way later in a file that already had the old line. Ordinary commits are the last 200 that touched a template (48 in the third app).
+`check --changed` on real history (`spike/history.py replay <binary>`, commits from July 2023 to the pin). A repeated edit is a template hunk made again, line for line, by a later commit in another file that already had the old lines. Ordinary commits are the last 200 that edited a template (110 in Pixelfed, 42 in Monica 5.x). "Scripts only" leaves out what was found through templates.
 
-| Project | Repeated edits named, scripts only | With templates | Ordinary commits with output, scripts only | With templates |
-|---|---|---|---|---|
-| Private Vue app A | 0 of 39 | 15 of 39 | 11% | 42% |
-| Private Vue app B | 1 of 30 | 16 of 30 | 4% | 41% |
-| Private Vue app C | none | none | 6% | 27% |
-| Koel | 0 of 5 | 0 of 5 | 7% | 17% |
+| Project | Repeated edits named, scripts only | With templates | Ordinary commits with output, scripts only | With templates | Usual length |
+|---|---|---|---|---|---|
+| Koel | 1 of 12 | 1 of 12 | 15% | 26% | 4 lines |
+| solidtime | 0 of 33 | 9 of 33 | 20% | 35% | 6 lines |
+| Pixelfed | none | none | 25% | 48% | 6 lines |
+| Monica 5.x | 0 of 2 | 0 of 2 | 21% | 62% | 8 lines |
 
-Half the output is five lines or fewer. One it would have caught: a missing null check on a page image, fixed in one post preview and 47 days later in its copy.
+Tried and left out: **flagging the copy that lacks something the others have** (an attribute, a condition). The flagged differences were nearly all deliberate.
 
-Tried and left out: **flagging the copy that lacks something the others have** (an attribute, a condition). Ten flags over seven projects, one worth a look, against a target of six in ten. The differences were nearly all deliberate, and it missed the one known case.
+Templates add to scan time. Over the `.vue`, `.ts` and `.js` files of 16 projects, `scan --no-unused` took 1.1 to 6.9 times as long as with each `<template>` block blanked. The target was twice; 11 miss it, though no scan took more than 0.9s.
 
-Scan time with templates is 1.0 to 3 times scripts alone, and 2.5 seconds at most (GitLab's frontend, 375 MB). The target was twice; Pixelfed (0.9s) and two others miss it, because their templates are larger than their scripts.
-
-Known TypeScript noise: runs of unrelated constants (`const A = 1; const B = 2;`) share a shape and can rank mid-list. One visible group in each app.
+Known TypeScript noise: runs of unrelated constants (`const A = 1; const B = 2;`) share a shape and can rank mid-list. Committed generated files (the route helpers in uptime-kita, which fill its whole top 10) and copied-in UI wrappers (shadcn-vue's `ui` folders) rank high too.
 
 Frameworks: rarity weighting already plays down each repo's own boilerplate. Add framework tuning only where measurements show noise it does not handle.
 
@@ -317,7 +319,9 @@ Frameworks: rarity weighting already plays down each repo's own boilerplate. Add
 
 **Copies left out of groups.** Two ways a copy went missing. (1) `drop_repeated` dropped a group when most of its lines were already listed by one earlier group, even if one copy was listed nowhere: two files sharing a long run hid the group that held a third copy. A group now survives when it has a copy of at least 20 lines that fewer than half listed lines cover (`NEW_COPY_LINES`; at 10 it brought back hundreds of tiny repeats). A group kept this way claims no lines, so it never hides a group after it: the first version did, and lost 6 exact groups on Snipe-IT and 6 on Firefly III. On the benchmark nothing is lost at any level, and groups are added: 0 to 7 per project at `similar`, up to 65 at `related`, 6 and 4 at `exact` (Snipe-IT, Firefly III). Every `similar` addition was read (14 of 15 worth acting on). (2) Not done: a function similar to one member of a group but not to the others (Pixelfed `moderatePost`: 0.65 to one copy, 0.41 to another) has no group, because a function must be similar to every member to join one. Attaching it to the group it matches best fixed that case and raised planted recall by 36 copies, but it re-cut 50 to 64 groups per project at `similar` (64 lost, 47 added on Snipe-IT) and 40% of a hand-read 20 were not worth acting on. Next try: list the stray function as a pair with its best match without touching the existing group, or require a higher similarity than 0.5.
 
-**How good is the top of the list.** `bench/run.py` also scores the top 10 `scan` groups of each of its eight projects, on a full checkout, against frozen labels (AI judgements, `bench/LABELS.md`). The first figure, at main `8b2bd69`: 46 of 80 worth acting on. Laravel framework 10, Snipe-IT, Firefly III and Monica 8, Pixelfed 5, BookStack and Koel 3, Nextcloud 1. Of the 34 others, 9 are route tables and 8 are database migrations. Of 43 members marked `(unused)` there, 42 are named nowhere; the other overrides a method that a trait in the absent `vendor/` calls.
+**How good is the top of the list.** `bench/run.py` also scores the top 10 `scan` groups of each project, on a full checkout, against frozen labels (AI judgements, `bench/LABELS.md`). On the first eight projects, at main `8b2bd69`: 46 of 80 worth acting on. Laravel framework 10, Snipe-IT, Firefly III and Monica 8, Pixelfed 5, BookStack and Koel 3, Nextcloud 1. Of the 34 others, 9 are route tables and 8 are database migrations. On all 22 projects, with the Vue and TypeScript ones: 98 of 219 (45%). Of 50 members marked `(unused)` there, 47 are named nowhere.
+
+**Known misses.** `bench/merges.json` holds refactors from public histories that made the code shorter and that `scan` does not point to on the commit before. Each is one pattern to teach: hand-written code a framework trait provides, subclasses that only restate configuration, sibling commands folded into one, the same pass-through method in many classes, one-method controllers folded into one, documentation classes that mirror other types, a subclass that copies its parent, one wrapper around different content, repeated branches in one Blade view, and repeated component styles.
 
 Known limits: same behaviour written differently is not found (needs embeddings, left out). Very short functions carry too little evidence.
 
@@ -326,7 +330,7 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 1. Paging: `scan --from 22` continues where the last page stopped.
 2. ~~Agent-in-the-loop test~~ Done, see below. The `statements xN` listing in `check <file>` now stops at 3 members plus "+N more" (agents ignored it all 10 times it appeared). Open from it: try one line saying what `exact` means, judged by a rerun of that test.
 3. Python connector. Check: no changes outside `language.rs` and tests.
-4. A proper planter for TypeScript, so its recall can be compared with PHP's.
+4. ~~A planter for TypeScript~~ Done: `spike/plant_ts.py`. It cuts functions out by indentation, so its figures still do not compare directly with PHP's.
 5. ~~A repeatable benchmark over pinned public projects~~ Done: `bench/run.py`, see above.
 
 Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods, functions and classes are done, and Laravel is the supported case (about 92% on apps nobody had read).

@@ -1,6 +1,10 @@
 # Lyrebird
 
-A Rust command-line tool that finds similar and duplicated code. `README.md` covers usage; `docs/plan.md` covers the design, the measurements behind it and what comes next. Read the plan before changing how matching works.
+A Rust command-line tool that finds similar and duplicated code.
+
+**The goal, and the yardstick for every judgement:** find code that can be safely deleted, or that is duplicated or semantically similar, so AI agents can refactor a codebase and make it less complex and simpler. Merging is not automatically simpler: a suggestion only counts if the result is shorter and at least as easy to read.
+
+`README.md` covers usage; `docs/plan.md` covers the design, the measurements behind it and what comes next. Read the plan before changing how matching works.
 
 ## Commands
 
@@ -43,17 +47,19 @@ Functions with the same shape are collapsed into one class before any comparing.
 
 Passing tests is not enough. Measure before and after on real code:
 
-0. Quick check: `bench/run.py <old binary> <new binary>` (build the old one from `main` first). It fetches pinned public projects into `~/.cache/lyrebird-bench` (`BENCH_CACHE` moves it; about 3 GB, mostly Nextcloud, a few minutes the first time; safe to start several runs at once; local only, no CI job), then prints groups lost or added, planted-copy recall per edit and whether 70 frozen real merges are still found, in a few minutes. Exit 0: nothing got worse. Exit 1: recall dropped or a merge went missing. Exit 2: it could not run. It needs `php` and `composer` (it installs `nikic/php-parser` into the cache). `bench/projects.tsv` pins the commits; `bench/run.py --freeze <binary>` keeps only the merges that binary finds. It does not replace steps 1 to 5 for a change that is meant to find more.
-   It also prints how many of the top 10 `scan` groups per project are worth acting on, and whether the `(unused)` marks are right, against the AI labels in `bench/labels.json`. These never change the exit code. Read what it lists as unread and label it by the rule in `bench/LABELS.md`. `python3 bench/test_run.py` tests the label matching.
+0. Quick check: `bench/run.py --quick <old binary> <new binary>` (build the old one from `main` first), then the same without `--quick` before you finish. It fetches pinned public projects into `~/.cache/lyrebird-bench` (`BENCH_CACHE` moves it; about 4.5 GB; safe to start several runs at once; local only, no CI job), then prints groups that moved, planted-copy recall per edit, whether the frozen real merges are still found and which known misses are still missed. Warm, the quick tier takes about half a minute and the full one about two; from an empty cache the full one takes about four. Exit 0: nothing got worse. Exit 1: recall dropped or a merge went missing. Exit 2: it could not run. It needs `php` and `composer` (it installs `nikic/php-parser` into the cache). `bench/projects.tsv` pins the commits and says which tier each project is in; `bench/run.py --freeze <binary>` keeps only the merges that binary finds, and every known miss. It does not replace steps 1 to 5 for a change that is meant to find more.
+   It also prints how many of the top `scan` groups per project are worth acting on, and whether the `(unused)` marks are right, against the AI labels in `bench/labels.json`. These never change the exit code. To label what it lists as unread, follow `bench/LABELS.md`. `python3 bench/test_run.py` tests the benchmark itself.
+   A refactor the tool should find but misses goes in `bench/merges.json` with `"miss": "<pattern>"`; the run says when it starts being found.
 
 1. `spike/plant.php` copies real functions from a codebase and edits them in known ways. It needs the path to an autoloader that includes `nikic/php-parser`.
 2. `spike/recall.sh <planted dir> target/release/lyrebird scan --all` shows how many copies are still found.
-3. `spike/plant_vue.py` is the same for Vue templates. Score it with the same `recall.sh`.
+3. `spike/plant_vue.py` is the same for Vue templates and `spike/plant_ts.py` for TypeScript. Score them with the same `recall.sh`; `bench/run.py --recall <binary>` does all three on the benchmark projects.
 4. `spike/compare_builds.py <old binary> <new binary> <dir>...` lists groups lost, added or reordered. Code groups should not change when you work on templates.
 5. Read a sample of real groups by hand, because finding more copies is easy if you also accept more noise.
 6. If you touch what is called a trait move, `spike/apply_traits.py` makes every suggested move on a throwaway copy of an app, so its tests and static analysis can judge the advice.
 7. `spike/corpus.py` fetches a fixed set of real projects (`spike/corpus.json`), then runs or compares builds over them and prints only what differs.
 8. `spike/sample.py` samples `unused` results to read by hand and keeps the verdicts in `spike/verdicts.tsv`, so a later build is scored without reading them again.
+9. `spike/history.py` replays project histories: whether `check --changed` named the copy a later commit had to edit, and estimated lines against what real merges removed.
 
 Tune on one set of codebases and check on another. `docs/plan.md` has the figures to beat.
 

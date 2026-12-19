@@ -230,19 +230,19 @@ We read the code behind these three. They are suggestions and have not been appl
 
 ### Vue templates
 
-We merged what `scan` pointed to in scratch copies of eight Vue projects, five of them public, and counted the lines. Each merge was checked with what the project had: type checks, lint, tests or a build. None was tried in a browser or sent to the project.
+We compared what `scan` prices repeated code at with what real commits removed. Each is a refactor in Koel, solidtime or InvoiceShelf that replaced copies with a shared piece, picked because `scan` flags the code on the commit before, so it says nothing about how often a merge is missed. The estimate adds up the groups in the code the commit removed. Removed is lines deleted less lines added, tests apart.
 
-| Project | What is repeated | Estimate | Lines deleted |
-|---|---|---:|---:|
-| Pixelfed | The header, tabs and script of four group pages | 334 | 494 |
-| GitLab | Three database checker pages, with their tests | 91 | 216 |
-| Pixelfed | Buttons in the autospam admin page | 47 | 39 |
-| Koel | The add and edit radio station forms | 21 | 33 |
-| Jetstream | Two confirm-and-cancel dialog footers | 14 | 21 |
+| Project | Commit | What it shares | Estimate | Removed |
+|---|---|---|---:|---:|
+| solidtime | [`be50397`](https://github.com/solidtime-io/solidtime/commit/be503977) | The billable rate modals | 76 | 94 |
+| InvoiceShelf | [`06a71fc`](https://github.com/InvoiceShelf/InvoiceShelf/commit/06a71fc7) | Password visibility icons | 80 | 111 |
+| Koel | [`5550aa5`](https://github.com/koel/koel/commit/5550aa5cd) | A discard-changes guard and edit form parts | 91 | 223 |
+| solidtime | [`0e9f652`](https://github.com/solidtime-io/solidtime/commit/0e9f652d) | Table sorting and its header cell | 227 | 92 |
+| Koel | [`d0fa7fc`](https://github.com/koel/koel/commit/d0fa7fc57) | A sortable column header | 0 | 68 |
 
-Over 24 merges the estimates came to about 1,900 lines and 2,450 were deleted. Nine estimates were within 30%; most of the rest were too low. Treat the number as a way to rank, not a promise.
+Over 12 commits the estimates came to 692 lines and 1,259 were removed. Three estimates were within 30%, and most were too low. Treat the number as a way to rank, not a promise. `spike/history.py estimates <binary>` prints all twelve.
 
-Of 64 listed template groups read by hand in eight projects, 62 were real copies and 19 were worth merging. Most of the others were small or forked on purpose. Above 30 lines, about half were worth merging.
+How often a listed template group is worth merging is not yet reliably measured. See [bench/LABELS.md](bench/LABELS.md).
 
 Copies also hide bugs. Pixelfed's `GroupMembers.vue` repeats its member list four times: three mark the founder with `member.role == 'founder'`, and the fourth still checks `member.is_admin`.
 
@@ -283,20 +283,20 @@ We copied up to 300 real Firefly III functions, edited each copy, and counted ho
 | One statement removed | 77% |
 | Several edits at once, light / medium / heavy | 94% / 79% / 69% |
 
-The same for blocks of Vue template with at least 12 tags and attributes. Koel was used for tuning, GitLab and Pixelfed were not.
+The same for blocks of Vue template with at least 12 tags and attributes, up to 300 per project. Koel was used for tuning, the other ten projects were not. `bench/run.py --recall <binary>` prints each one.
 
-| Edit | Koel | GitLab | Pixelfed |
-|---|---:|---:|---:|
-| Text and values changed | 99% | 100% | 96% |
-| Class lists changed | 99% | 100% | 96% |
-| One attribute added | 98% | 98% | 94% |
-| One attribute removed | 95% | 98% | 87% |
-| One element added | 98% | 99% | 92% |
-| One element removed | 90% | 94% | 84% |
-| Wrapped in another element | 98% | 98% | 88% |
-| Two neighbours swapped | 96% | 97% | 91% |
-| Pasted into a bigger template | 99% | 99% | 99% |
-| Several edits at once | 84% | 86% | 76% |
+| Edit | Koel | Ten others |
+|---|---:|---:|
+| Text and values changed | 100% | 88-100% |
+| Class lists changed | 100% | 88-100% |
+| One attribute added | 98% | 87-100% |
+| One attribute removed | 96% | 81-99% |
+| One element added | 98% | 87-98% |
+| One element removed | 90% | 74-94% |
+| Wrapped in another element | 98% | 85-98% |
+| Two neighbours swapped | 97% | 90-95% |
+| Pasted into a bigger template | 100% | 95-100% |
+| Several edits at once | 85% | 66-83% |
 
 ## What it won't find
 
