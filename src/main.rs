@@ -301,40 +301,43 @@ fn scan(
     {
         return Err(format!("--only {only} matches no scanned file"));
     }
-    let matchers = matchers(&corpus);
-    let mut sources = Files::new(&root, &languages);
-    let mut build = |level| {
-        let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
-        report::drop_repeated(&mut groups);
-        let mut groups = component::combine(groups);
-        report::rank(&mut groups);
-        if let Some(only) = &only {
-            groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
-        }
-        groups
-    };
-    let mut groups = build(level);
-    let in_unused_language = |member: &Member| {
-        language::for_path(&languages, Path::new(&member.path))
+    let has_declarations = |path: &str| {
+        language::for_path(&languages, Path::new(path))
             .any(|language| language.declarations.is_some())
     };
-    if mark_unused
-        && groups
-            .iter()
-            .any(|group| group.members.iter().any(in_unused_language))
-        && let Ok(found) = unused::find(&languages, &root)
-        && !found.library
-    {
-        report::mark_unused(&mut groups, &found.items);
-    }
-    let more = level.next().map(|next| {
-        (
-            next,
-            build(next)
-                .iter()
-                .filter(|group| group.tier == next && (budget.is_none() || group.worth_listing()))
-                .count(),
-        )
+    let mut sources = Files::new(&root, &languages);
+    // The unused pass reads the whole repository again, so it runs while the matching does.
+    let (groups, more) = std::thread::scope(|scope| {
+        let unused = (mark_unused && corpus.files.iter().any(|file| has_declarations(file)))
+            .then(|| scope.spawn(|| unused::to_mark(&languages, &root)));
+        let matchers = matchers(&corpus);
+        let mut build = |level| {
+            let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
+            report::drop_repeated(&mut groups);
+            let mut groups = component::combine(groups);
+            report::rank(&mut groups);
+            if let Some(only) = &only {
+                groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
+            }
+            groups
+        };
+        let mut groups = build(level);
+        let more = level.next().map(|next| {
+            (
+                next,
+                build(next)
+                    .iter()
+                    .filter(|group| {
+                        group.tier == next && (budget.is_none() || group.worth_listing())
+                    })
+                    .count(),
+            )
+        });
+        if let Some(unused) = unused {
+            let items = unused.join().expect("the unused pass does not panic");
+            report::mark_unused(&mut groups, &items);
+        }
+        (groups, more)
     });
     let mut report = Report {
         version: report::VERSION.to_string(),
