@@ -4694,17 +4694,22 @@ fn deleting_ranks_above_a_bigger_merge() {
         ],
     );
     let plain = text(&run_in(&["scan"], &dir));
+    let found = entries(&plain);
+    let top = found[0].split([' ', ']']).nth(1).unwrap();
+    assert!(dismiss(&dir, &[top]).status.success());
+    let after = entries(&scan_text(&dir, &[]));
     std::fs::remove_dir_all(dir).unwrap();
-    let lines: Vec<&str> = plain.lines().collect();
-    assert!(lines[0].contains("~37 "), "{plain}");
+    assert!(plain.lines().next().unwrap().contains("~37 "), "{plain}");
     assert!(
-        lines[1].starts_with("[1] ") && lines[1].contains("~22 removable"),
+        found[0].starts_with("[1 ") && found[0].contains("~22 removable"),
         "{plain}"
     );
     assert!(
-        plain.contains("[2] functions x2, 15 lines each, ~15 removable"),
+        found[1].starts_with("[2 ")
+            && found[1].contains(" functions x2, 15 lines each, ~15 removable"),
         "{plain}"
     );
+    assert_eq!(after, found[1..]);
 }
 
 #[test]
