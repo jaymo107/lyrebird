@@ -606,7 +606,17 @@ impl<'a> Matcher<'a> {
 type Edge = (f64, f64);
 type Edges = Vec<HashMap<usize, Edge>>;
 
-pub fn group(
+/// The lines that go when copies of these lengths become one: all but the longest, scaled by how
+/// much of them is alike, less the `added` lines of what replaces them. Kept free of files and
+/// sources so it can be proved never to exceed the lines repeated.
+pub fn saved_lines(lengths: &[usize], similarity: f64, added: usize) -> usize {
+    let longest = lengths.iter().copied().max().unwrap_or(0);
+    let repeated = lengths.iter().sum::<usize>() - longest;
+    let alike = (repeated as f64 * similarity).round() as usize;
+    alike.saturating_sub(added)
+}
+
+fn group(
     kind: Kind,
     tier: Tier,
     similarity: f64,
@@ -616,15 +626,13 @@ pub fn group(
 ) -> Group {
     let lengths: Vec<usize> = members.iter().map(|m| m.end - m.start + 1).collect();
     let lines = *lengths.iter().max().expect("a group has members");
-    let repeated = lengths.iter().sum::<usize>() - lines;
-    let shared = (repeated as f64 * similarity).round() as usize;
     Group {
         kind,
         tier,
         evidence,
         similarity,
         lines,
-        removable: shared.saturating_sub(remains),
+        removable: saved_lines(&lengths, similarity, remains),
         differs: String::new(),
         members,
         parts: Vec::new(),

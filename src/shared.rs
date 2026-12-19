@@ -2,7 +2,7 @@
 //! them have, so nothing it counts needs a flag or a branch to merge.
 
 use crate::component::{Files, align};
-use crate::matching::{Group, Kind, Member, Tier, group, new_function_lines};
+use crate::matching::{Group, Kind, Member, new_function_lines, saved_lines};
 use crate::unit::{Parsed, Statement};
 use std::collections::{HashMap, HashSet};
 
@@ -70,23 +70,20 @@ fn saving(
             }
         })
         .collect();
-    let remains = new_function_lines(run[0], parts.len());
-    let priced = group(Kind::Statements, Tier::Exact, 1.0, 0.0, remains, parts);
-    if priced.removable == 0 {
+    let lengths: Vec<usize> = parts.iter().map(|part| part.end - part.start + 1).collect();
+    let saved = saved_lines(&lengths, 1.0, new_function_lines(run[0], parts.len()));
+    if saved == 0 {
         return None;
     }
-    let passed: HashSet<Vec<String>> = sources
-        .differing(&priced.members, false)
-        .into_iter()
-        .collect();
+    let passed: HashSet<Vec<String>> = sources.differing(&parts, false).into_iter().collect();
     let handed_back = functions
         .iter()
-        .zip(&priced.members)
+        .zip(&parts)
         .any(|(function, part)| sources.handed_back(function, part) > MOST_HANDED_BACK);
     if passed.len() > MOST_PASSED || handed_back {
         return None;
     }
-    Some((priced.members[0].clone(), priced.removable))
+    Some((parts[0].clone(), saved))
 }
 
 pub fn price(groups: &mut [Group], code: &Parsed, files: &[String], sources: &mut Files) {
