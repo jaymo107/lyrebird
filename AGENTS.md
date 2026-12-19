@@ -19,9 +19,10 @@ cargo test
 cargo test levels_are_cumulative     # one test
 cargo clippy --all-targets
 cargo fmt
+cargo kani                           # proofs of the line arithmetic (needs kani-verifier)
 ```
 
-All four checks must be clean before you finish: build, test, clippy, `cargo fmt --check`.
+All four checks must be clean before you finish: build, test, clippy, `cargo fmt --check`. Also `cargo kani` if you touched line arithmetic.
 
 ## How it fits together
 

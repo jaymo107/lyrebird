@@ -795,3 +795,23 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
     group.apart = shaped_alike.then_some(Apart::Declarations);
     Some(group)
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn saved_lines_never_exceed_the_repeated_lines() {
+        let lengths: [usize; 3] = kani::any();
+        kani::assume(
+            lengths
+                .iter()
+                .all(|&length| (1..=100_000).contains(&length)),
+        );
+        let similarity: f64 = kani::any();
+        kani::assume((0.0..=1.0).contains(&similarity));
+        let [a, b, c] = lengths;
+        assert!(saved_lines(&lengths, similarity, kani::any()) <= a + b + c - a.max(b).max(c));
+    }
+}
