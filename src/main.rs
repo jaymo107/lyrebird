@@ -12,7 +12,7 @@ use clap::Parser;
 use component::Files;
 use ignore::WalkBuilder;
 use language::Language;
-use matching::{Group, Kind, Match, Matcher, Member, Tier, statement_groups};
+use matching::{Apart, Group, Kind, Match, Matcher, Member, Tier, set_apart, statement_groups};
 use report::Report;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
@@ -108,6 +108,7 @@ struct Corpus {
     files: Vec<String>,
     code: Parsed,
     markup: Parsed,
+    apart: HashMap<String, Apart>,
 }
 
 fn discover(root: &Path, languages: &[Language]) -> Vec<PathBuf> {
@@ -203,7 +204,7 @@ fn load(
             paths.push(path.clone());
         }
     }
-    let files = paths
+    let files: Vec<String> = paths
         .iter()
         .map(|path| {
             path.strip_prefix(root)
@@ -212,7 +213,8 @@ fn load(
                 .into_owned()
         })
         .collect();
-    let parsed: Vec<[Parsed; 2]> = in_parallel(&paths, |number, path| {
+    let generated = language::apart::generator_folder(root);
+    let parsed = in_parallel(&paths, |number, path| {
         let source = replacements
             .get(path)
             .map_or_else(|| read(path), Clone::clone);
@@ -220,14 +222,21 @@ fn load(
         for language in language::for_path(languages, path) {
             halves[usize::from(language.markup)].extend(unit::parse(language, &source, number));
         }
-        halves
+        let apart = language::apart::reason(root, path, &source, generated.as_deref());
+        (halves, apart)
     });
+    let apart = files
+        .iter()
+        .zip(&parsed)
+        .filter_map(|(file, (_, apart))| Some((file.clone(), (*apart)?)))
+        .collect();
     let mut corpus = Corpus {
         files,
+        apart,
         code: Parsed::default(),
         markup: Parsed::default(),
     };
-    for [code, markup] in parsed {
+    for ([code, markup], _) in parsed {
         corpus.code.extend(code);
         corpus.markup.extend(markup);
     }
@@ -279,6 +288,7 @@ fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> 
     groups.extend(passages(corpus));
     groups.extend(related);
     traits::reprice(&mut groups, &corpus.code.classes, &corpus.files);
+    set_apart(&mut groups, &corpus.apart);
     groups
 }
 
@@ -472,6 +482,7 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
     }
     let ours = |member: &Member| query_names.contains(&member.path);
     let mut groups = ranked_groups(passages(&corpus), &mut sources);
+    set_apart(&mut groups, &corpus.apart);
     groups.retain(|group| !group.kind.is_markup() || group.worth_listing());
     found |= groups.iter().any(|group| group.members.iter().any(ours));
     report::drop_repeated(&mut groups, |_| {});

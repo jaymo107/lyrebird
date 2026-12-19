@@ -28,6 +28,8 @@ pub struct Statement {
     pub tokens: usize,
     pub returns: Returns,
     pub only_uses_component: bool,
+    /// For a call given no variables, or a re-export, a hash of what it says.
+    pub declares: Option<u64>,
     pub shape: u64,
     pub names: u64,
 }
@@ -311,6 +313,7 @@ fn block(
                 tokens: tokens.shape.len(),
                 returns: returns(language, statement, tokens.returns),
                 only_uses_component: only_uses_component(language, statement, source),
+                declares: declares(language, statement, source),
                 shape: fold(0, tokens.shape),
                 names: fold(0, tokens.names),
             }
@@ -321,6 +324,51 @@ fn block(
         start: node.start_byte(),
         function: function.to_string(),
         statements,
+    }
+}
+
+fn declares(language: &Language, statement: Node, source: &[u8]) -> Option<u64> {
+    let reexport = language.reexports.contains(&statement.kind())
+        && statement.child_by_field_name("source").is_some();
+    let only_call = || {
+        statement
+            .named_child(0)
+            .filter(|_| language.expressions.contains(&statement.kind()))
+            .filter(|call| language.calls.contains(&call.kind()))
+            .is_some_and(|call| !any_inside(call, |inner| passes_variables(language, inner)))
+    };
+    if !reexport && !only_call() {
+        return None;
+    }
+    let written = source[statement.byte_range()]
+        .iter()
+        .filter(|byte| !byte.is_ascii_whitespace());
+    Some(fold(0, written.map(|byte| u64::from(*byte))))
+}
+
+/// Whether any call in a chain is given a variable. What it is called on does not count.
+fn passes_variables(language: &Language, node: Node) -> bool {
+    let arguments = node.child_by_field_name("arguments");
+    let variable = |inner: Node| language.variables.contains(&inner.kind());
+    arguments.is_some_and(|arguments| any_inside(arguments, variable))
+}
+
+/// Whether `found` holds for the node or anything inside it. One cursor, because this runs for
+/// every call statement and some hold a whole file.
+fn any_inside(node: Node, mut found: impl FnMut(Node) -> bool) -> bool {
+    let mut cursor = node.walk();
+    loop {
+        if found(cursor.node()) {
+            return true;
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return false;
+            }
+        }
     }
 }
 

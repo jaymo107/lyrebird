@@ -195,6 +195,7 @@ pub fn reprice(groups: &mut Vec<Group>, classes: &[Class], files: &[String]) {
             members,
             parts: Vec::new(),
             trait_classes: Some(holders.len()),
+            apart: None,
         }));
     }
     groups.retain_mut(|group| match spans.holding(group) {

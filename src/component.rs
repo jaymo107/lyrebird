@@ -146,6 +146,7 @@ impl<'a> Files<'a> {
                 .collect(),
             parts: Vec::new(),
             trait_classes: None,
+            apart: None,
         };
         self.price(&mut group);
         group.removable > 0
@@ -238,6 +239,7 @@ fn component(ranked: Vec<Group>) -> Group {
     let mut members: Vec<Member> = parts.iter().flat_map(|part| part.members.clone()).collect();
     members.sort_by(|a, b| (&a.path, a.start).cmp(&(&b.path, b.start)));
     let exact = parts.iter().all(|part| part.tier == Tier::Exact);
+    let apart = parts.iter().all(|part| part.apart.is_some());
     Group {
         kind: Kind::Components,
         tier: if exact { Tier::Exact } else { Tier::Similar },
@@ -250,6 +252,7 @@ fn component(ranked: Vec<Group>) -> Group {
         removable: parts.iter().map(|part| part.removable).sum(),
         differs: String::new(),
         members,
+        apart: parts.first().and_then(|part| part.apart).filter(|_| apart),
         parts,
         trait_classes: None,
     }

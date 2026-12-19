@@ -71,6 +71,34 @@ impl Tier {
     }
 }
 
+/// Why a group is not one to merge, however alike its copies are.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Apart {
+    Generated,
+    Migration,
+    Declarations,
+}
+
+impl Apart {
+    pub fn name(self) -> &'static str {
+        match self {
+            Apart::Generated => "generated",
+            Apart::Migration => "migration",
+            Apart::Declarations => "declarations",
+        }
+    }
+}
+
+/// A group is kept apart when every copy is in a file that is. One hand-written copy keeps it listed.
+pub fn set_apart(groups: &mut [Group], files: &HashMap<String, Apart>) {
+    for group in groups.iter_mut().filter(|group| group.apart.is_none()) {
+        let mut reasons = group.members.iter().map(|m| files.get(&m.path).copied());
+        let first = reasons.next().flatten();
+        group.apart = first.filter(|_| reasons.all(|reason| reason.is_some()));
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Member {
     pub path: String,
@@ -104,6 +132,8 @@ pub struct Group {
     /// How many classes would use the trait, for identical methods that should move into one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trait_classes: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<Apart>,
     /// The template and script groups a component was put together from.
     #[serde(skip)]
     pub parts: Vec<Group>,
@@ -111,6 +141,10 @@ pub struct Group {
 
 impl Group {
     pub fn worth_listing(&self) -> bool {
+        self.apart.is_none() && self.saves_lines()
+    }
+
+    pub fn saves_lines(&self) -> bool {
         self.tier == Tier::Related || self.removable > 0
     }
 
@@ -637,6 +671,7 @@ fn group(
         members,
         parts: Vec::new(),
         trait_classes: None,
+        apart: None,
     }
 }
 
@@ -684,6 +719,21 @@ pub fn statement_groups(kind: Kind, blocks: &[Block], files: &[String]) -> Vec<G
         .collect()
 }
 
+/// What a run of declarations says, literals and all. `None` when any statement is something else.
+fn written(run: &Run, blocks: &[Block]) -> Option<u64> {
+    let statements = &blocks[run.block].statements[run.first..run.first + run.length];
+    statements.iter().try_fold(0, |seed, statement| {
+        statement.declares.map(|declared| fold(seed, [declared]))
+    })
+}
+
+/// Route tables and re-export lists share a shape and nothing else. Two copies that say the same
+/// thing are a repeat like any other.
+fn only_shaped_alike(mut copies: impl Iterator<Item = Option<u64>>) -> bool {
+    let mut seen = HashSet::new();
+    copies.all(|copy| copy.is_some_and(|written| seen.insert(written)))
+}
+
 fn exits_early(run: &[Statement]) -> bool {
     run.iter().any(|s| s.returns == Returns::Sometimes)
         && run.iter().all(|s| s.returns != Returns::Always)
@@ -709,7 +759,7 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
     if same.len() < needed {
         return None;
     }
-    let mut members: Vec<Member> = same
+    let mut found: Vec<(Member, Option<u64>)> = same
         .iter()
         .map(|run| {
             let block = &blocks[run.block];
@@ -717,18 +767,21 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
                 &block.statements[run.first],
                 &block.statements[run.first + run.length - 1],
             );
-            Member {
+            let member = Member {
                 path: files[block.file].clone(),
                 start: first.lines.0,
                 end: last.lines.1,
                 name: block.function.clone(),
                 bytes: (first.bytes.0, last.bytes.1),
                 unused: false,
-            }
+            };
+            (member, written(run, blocks))
         })
         .collect();
-    members.sort_by(|a, b| (&a.path, a.bytes).cmp(&(&b.path, b.bytes)));
-    members.dedup_by(|next, kept| next.path == kept.path && next.bytes.0 < kept.bytes.1);
+    found.sort_by(|(a, _), (b, _)| (&a.path, a.bytes).cmp(&(&b.path, b.bytes)));
+    found.dedup_by(|(next, _), (kept, _)| next.path == kept.path && next.bytes.0 < kept.bytes.1);
+    let shaped_alike = only_shaped_alike(found.iter().map(|(_, written)| *written));
+    let members: Vec<Member> = found.into_iter().map(|(member, _)| member).collect();
     if members.len() < needed {
         return None;
     }
@@ -738,5 +791,7 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
         true => 0,
         false => new_function_lines(run, members.len()),
     };
-    Some(group(kind, Tier::Exact, 1.0, f64::MAX, remains, members))
+    let mut group = group(kind, Tier::Exact, 1.0, f64::MAX, remains, members);
+    group.apart = shaped_alike.then_some(Apart::Declarations);
+    Some(group)
 }

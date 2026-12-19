@@ -1,3 +1,4 @@
+pub mod apart;
 mod php;
 mod vue;
 
@@ -88,6 +89,11 @@ pub struct Language {
     pub ignored: &'static [&'static str],
     pub comments: &'static [&'static str],
     pub returns: &'static [&'static str],
+    /// Calls, and the statements that can be nothing but one.
+    pub calls: &'static [&'static str],
+    pub expressions: &'static [&'static str],
+    /// What passes on another file's names when it has a `source`.
+    pub reexports: &'static [&'static str],
     pub closures: &'static [&'static str],
     pub called: &'static [ChildOf],
     pub named_by: &'static [ChildOf],
@@ -215,6 +221,14 @@ fn php() -> Language {
         ],
         comments: &["comment"],
         returns: &["return_statement"],
+        calls: &[
+            "function_call_expression",
+            "member_call_expression",
+            "nullsafe_member_call_expression",
+            "scoped_call_expression",
+        ],
+        expressions: &["expression_statement"],
+        reexports: &[],
         closures: &["anonymous_function"],
         called: &[],
         named_by: &[],
@@ -284,6 +298,9 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
         ],
         comments: &["comment", "html_comment"],
         returns: &["return_statement"],
+        calls: &["call_expression"],
+        expressions: &["expression_statement"],
+        reexports: &["export_statement"],
         closures: &[],
         called: &[
             ("call_expression", "function"),
