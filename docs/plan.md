@@ -322,7 +322,7 @@ Known limits: same behaviour written differently is not found (needs embeddings,
 ## Next
 
 1. Paging: `scan --from 22` continues where the last page stopped.
-2. ~~Agent-in-the-loop test~~ Done, see below. Open from it: cap the `statements xN` listing in `check <file>` at about 3 members plus "N more" (agents ignored it all 10 times it appeared, and it costs hundreds of characters); try one line saying what `exact` means.
+2. ~~Agent-in-the-loop test~~ Done, see below. The `statements xN` listing in `check <file>` now stops at 3 members plus "+N more" (agents ignored it all 10 times it appeared). Open from it: try one line saying what `exact` means, judged by a rerun of that test.
 3. Python connector. Check: no changes outside `language.rs` and tests.
 4. A proper planter for TypeScript, so its recall can be compared with PHP's.
 5. A repeatable benchmark over pinned public projects: planted copies, hand labels and real merges, compared between two builds, so a change to matching shows at once whether it helped.

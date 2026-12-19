@@ -515,42 +515,61 @@ fn near_copy_of_very_common_code_is_matched_as_a_function() {
 }
 
 #[test]
-fn check_lists_one_run_per_passage_and_caps_members() {
+fn check_lists_one_run_per_passage() {
     let brew = format!("{FIXTURES}/passage/Brew.php");
     let output = text(&run(&["check", &brew, "--root", FIXTURES]));
     assert_eq!(output.matches("statements x").count(), 1, "{output}");
+}
 
-    let dir = temp_dir("check-cap");
-    let passage: String = std::fs::read_to_string(brew)
-        .unwrap()
+#[test]
+fn check_lists_three_members_of_a_repeated_passage() {
+    let brew = std::fs::read_to_string(format!("{FIXTURES}/passage/Brew.php")).unwrap();
+    let passage: String = brew
         .lines()
-        .skip(8)
-        .take(12)
+        .skip(9)
+        .take(11)
         .map(|line| format!("{line}\n"))
         .collect();
-    for (index, operator) in OPERATORS.iter().enumerate() {
-        write(
-            &dir,
-            &format!("Brew{index}.php"),
-            &function_file(
-                &format!("Brew{index}"),
-                &format!("{passage}{}", repeated(operator, 40)),
-            ),
-        );
+    let cases: [(usize, usize, [&str; 3]); 3] = [
+        (1, 5, ["Query", "Brew0", "Brew1"]),
+        (3, 3, ["Query", "Brew0", "Brew1"]),
+        (5, 1, ["Query", "Query", "Brew0"]),
+    ];
+    for (in_query, elsewhere, shown) in cases {
+        let dir = temp_dir(&format!("check-cap-{in_query}"));
+        for (index, operator) in OPERATORS[..elsewhere].iter().enumerate() {
+            let body = format!("{passage}{}", repeated(operator, 40));
+            let class = format!("Brew{index}");
+            write(&dir, &format!("{class}.php"), &function_file(&class, &body));
+        }
+        let body: String = OPERATORS[5..5 + in_query]
+            .iter()
+            .map(|operator| format!("{passage}{}", repeated(operator, 40)))
+            .collect();
+        write(&dir, "Query.php", &function_file("Query", &body));
+        let query = dir.join("Query.php");
+        let output = run(&[
+            "check",
+            query.to_str().unwrap(),
+            "--root",
+            dir.to_str().unwrap(),
+            "--fail",
+        ]);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let out = text(&output);
+        let group: Vec<&str> = out
+            .lines()
+            .skip_while(|line| !line.starts_with("statements x6,"))
+            .skip(1)
+            .take_while(|line| line.starts_with("  "))
+            .collect();
+        assert_eq!(group.len(), 4, "{out}");
+        for (line, class) in group.iter().zip(shown) {
+            assert!(line.starts_with(&format!("  {class}.php:")), "{out}");
+        }
+        assert_eq!(group[3], "  +3 more", "{out}");
     }
-    let query = dir.join("Brew9.php");
-    let output = run(&[
-        "check",
-        query.to_str().unwrap(),
-        "--root",
-        dir.to_str().unwrap(),
-        "--fail",
-    ]);
-    let out = text(&output);
-    std::fs::remove_dir_all(dir).unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(out.contains("+3 more"), "{out}");
-    assert!(out.contains("Brew9.php"), "{out}");
 }
 
 #[test]
