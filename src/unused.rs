@@ -1,9 +1,10 @@
 //! `unused`: classes, functions and methods whose name is written nowhere else in the repository.
 
 use crate::language::{self, Declarations, Declared, DeclaredClass, Language, Vendor};
-use crate::{changed::git, discover, in_parallel, read, unit};
+use crate::{changed::git, discover, in_parallel, on_threads, read, unit};
 use ignore::WalkBuilder;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,8 @@ const SNIFFED: usize = 8000;
 /// Larger files are generated. Parsing them for comments costs seconds, and keeping the comments only
 /// counts more mentions.
 const PARSED_UP_TO: usize = 1 << 20;
+/// More threads than this opening `vendor/`'s small files at once mostly wait on each other.
+const READERS: usize = 4;
 
 #[derive(Serialize)]
 pub struct Unused {
@@ -47,16 +50,35 @@ struct Declaring {
     registered: HashSet<String>,
     /// Built endings from files that call by a built name.
     endings: HashSet<String>,
+    /// Files already parsed, by their path from the repository, with comments blanked for counting.
+    blanked: HashMap<String, Vec<u8>>,
+}
+
+fn repository(root: &Path) -> Result<PathBuf, String> {
+    let top = git(root, &["rev-parse", "--show-toplevel"])?;
+    let top = PathBuf::from(String::from_utf8_lossy(&top).trim_end());
+    top.canonicalize()
+        .map_err(|error| format!("cannot read {}: {error}", top.display()))
+}
+
+/// What `scan` marks: nothing outside Git, and nothing in a library, so neither is read for it.
+pub fn to_mark(languages: &[Language], root: &Path) -> Vec<Unused> {
+    match repository(root) {
+        Ok(top) if !language::is_library(&top) => {
+            find(languages, root).map_or_else(|_| Vec::new(), |found| found.items)
+        }
+        _ => Vec::new(),
+    }
 }
 
 pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
-    let top = git(root, &["rev-parse", "--show-toplevel"])?;
-    let top = PathBuf::from(String::from_utf8_lossy(&top).trim_end());
-    let top = top
-        .canonicalize()
-        .map_err(|error| format!("cannot read {}: {error}", top.display()))?;
+    let top = repository(root)?;
     let declaring = declarations(languages, root, &top);
-    let mut vendor = dependencies(languages, &top);
+    let built_on = declaring
+        .classes
+        .iter()
+        .flat_map(|class| class.qualified.iter().cloned());
+    let mut vendor = dependencies(languages, &top, built_on.collect());
     vendor.register(declaring.registered.iter().cloned());
     let mentions = mentions(languages, &top, &declaring, &vendor)?;
     let mut by_name: HashMap<&str, Vec<&DeclaredClass>> = HashMap::new();
@@ -225,15 +247,28 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
             .to_string_lossy()
             .into_owned()
     };
-    let found: Vec<Option<(String, String, Declarations)>> = in_parallel(&paths, |_, path| {
+    let found = in_parallel(&paths, |_, path| {
         let language =
             language::for_path(languages, path).find(|language| language.declarations.is_some())?;
         let repo_path = relative(path, top);
-        let declared = unit::declarations(language, &repo_path, &read(path))?;
-        Some((relative(path, root), repo_path, declared))
+        let mut source = read(path);
+        // Only where this is all `count` would do to the file itself. An empty one may be
+        // unreadable, which `count` should report as well.
+        let countable = language::for_path(languages, path).count() == 1
+            && !source.is_empty()
+            && !binary(&source)
+            && parsed_for_comments(language, &source);
+        let declared = match countable {
+            true => unit::declarations_and_blank(language, &repo_path, &mut source)?,
+            false => unit::declarations(language, &repo_path, &source)?,
+        };
+        let blanked = countable.then_some(source);
+        Some((relative(path, root), repo_path, declared, blanked))
     });
     let mut all = Declaring::default();
-    for (path, repo_path, declared) in found.into_iter().flatten() {
+    for (path, repo_path, declared, blanked) in found.into_iter().flatten() {
+        all.blanked
+            .extend(blanked.map(|source| (repo_path.clone(), source)));
         let first = all.classes.len();
         all.class_paths.extend(
             declared
@@ -308,55 +343,125 @@ fn text_files(languages: &[Language], top: &Path) -> Result<Vec<String>, String>
     Ok(files)
 }
 
-/// What the installed dependencies declare. Without them nothing is known about what builds on them.
-fn dependencies(languages: &[Language], top: &Path) -> Vendor {
-    let mut paths = Vec::new();
-    let folder = |language: &Language| match language.dependencies {
-        "vendor" => language::composer_folder(top),
-        other => top.join(other),
-    };
+/// What the installed dependencies declare about `wanted` types, and about everything those build on.
+/// Without them nothing is known about what builds on them. Only the packages these lead to are
+/// parsed, because an application's `vendor/` is mostly code it never builds on.
+fn dependencies(languages: &[Language], top: &Path, mut wanted: Vec<String>) -> Vendor {
+    // Each file, how to read it, and the package it is from.
+    let mut files: Vec<(PathBuf, &Language, String)> = Vec::new();
     for language in languages
         .iter()
         .filter(|language| language.declarations.is_some())
     {
-        let walk = WalkBuilder::new(folder(language))
+        let folder = match language.dependencies {
+            "vendor" => language::composer_folder(top),
+            other => top.join(other),
+        };
+        let walk = WalkBuilder::new(&folder)
             .standard_filters(false)
             .filter_entry(|entry| {
                 let name = entry.file_name().to_string_lossy().to_lowercase();
                 entry.depth() == 0 || !crate::SKIPPED_DIRECTORIES.contains(&name.as_str())
             })
             .build();
-        paths.extend(
-            walk.filter_map(Result::ok)
-                .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
-                // Larger files are data, such as a language detector's tables.
-                .filter(|entry| {
-                    entry
-                        .metadata()
-                        .is_ok_and(|meta| meta.len() <= PARSED_UP_TO as u64)
-                })
-                .map(ignore::DirEntry::into_path)
-                .filter(|path| {
-                    language::for_path(languages, path).any(|found| found.declarations.is_some())
-                }),
-        );
+        let paths = walk
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+            .map(ignore::DirEntry::into_path);
+        for path in paths {
+            let Some(found) =
+                language::for_path(languages, &path).find(|found| found.declarations.is_some())
+            else {
+                continue;
+            };
+            let Ok(inside) = path.strip_prefix(&folder) else {
+                continue;
+            };
+            let parts: Vec<_> = inside
+                .iter()
+                .take(2)
+                .map(|part| part.to_string_lossy())
+                .collect();
+            files.push((path.clone(), found, parts.join("/")));
+        }
     }
-    paths.sort();
-    let found: Vec<Option<(String, Declarations)>> = in_parallel(&paths, |_, path| {
-        let language =
-            language::for_path(languages, path).find(|language| language.declarations.is_some())?;
-        let declared = unit::declarations(language, &path.to_string_lossy(), &read(path))?;
-        let inside = path.strip_prefix(folder(language)).ok()?;
-        let package: Vec<_> = inside
-            .iter()
-            .take(2)
-            .map(|part| part.to_string_lossy())
-            .collect();
-        Some((package.join("/"), declared))
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let outlines = on_threads(READERS, &files, |_, (path, ..)| {
+        let source = read(path);
+        // Larger files are data, such as a language detector's tables.
+        (source.len() <= PARSED_UP_TO).then(|| language::outline(&source))
     });
+
+    let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut in_package: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut queue: Vec<usize> = Vec::new();
+    let mut queued = vec![false; files.len()];
+    for (at, ((_, _, package), outline)) in files.iter().zip(&outlines).enumerate() {
+        let Some(outline) = outline else {
+            queued[at] = true;
+            continue;
+        };
+        for name in &outline.types {
+            declaring.entry(name).or_default().push(at);
+        }
+        in_package.entry(package).or_default().push(at);
+        if outline.looks {
+            queue.push(at);
+        }
+    }
+
+    let mut parsed: Vec<Option<Declarations>> = files.iter().map(|_| None).collect();
+    let mut seen = HashSet::new();
+    // Each full name's parents, and the files that declare it.
+    let mut types: HashMap<String, (Vec<String>, Vec<usize>)> = HashMap::new();
+    loop {
+        wanted.retain(|name| seen.insert(name.clone()));
+        for name in &wanted {
+            let short = name.rsplit('\\').next().unwrap_or(name);
+            queue.extend(declaring.get(short).into_iter().flatten());
+        }
+        queue.retain(|&at| !std::mem::replace(&mut queued[at], true));
+        if wanted.is_empty() && queue.is_empty() {
+            break;
+        }
+        let read_now = in_parallel(&queue, |_, &at| {
+            let (path, language, _) = &files[at];
+            unit::declarations(language, &path.to_string_lossy(), &read(path))
+        });
+        for (at, found) in queue.drain(..).zip(read_now) {
+            for class in found.iter().flat_map(|declared| &declared.classes) {
+                let (parents, declared_in) = types.entry(class.full_name.clone()).or_default();
+                parents.extend(class.qualified.iter().cloned());
+                declared_in.push(at);
+            }
+            parsed[at] = found;
+        }
+        let mut next = Vec::new();
+        for name in &wanted {
+            let Some((parents, declared_in)) = types.get(name) else {
+                continue;
+            };
+            let namespace = name.rsplit_once('\\').map(|split| split.0);
+            for parent in parents {
+                // `Vendor::resolve` reads a bare parent as one from the same namespace first.
+                if let Some(namespace) = namespace.filter(|_| !parent.contains('\\')) {
+                    next.push(format!("{namespace}\\{parent}"));
+                }
+                next.push(parent.clone());
+            }
+            // What a package calls is read from all of its files.
+            for &at in declared_in {
+                queue.extend(in_package.get(files[at].2.as_str()).into_iter().flatten());
+            }
+        }
+        wanted = next;
+    }
+
     let mut vendor = Vendor::default();
-    for (package, declared) in found.into_iter().flatten() {
-        vendor.add(&package, declared);
+    for ((_, _, package), declared) in files.iter().zip(parsed) {
+        if let Some(declared) = declared {
+            vendor.add(package, declared);
+        }
     }
     vendor.resolve();
     vendor
@@ -395,36 +500,54 @@ fn mentions(
         }
     }
     let counted = in_parallel(&files, |_, name| {
-        count(languages, &top.join(name), &wanted, &accessors)
+        let path = top.join(name);
+        let source = match declaring.blanked.get(name) {
+            Some(blanked) => Cow::Borrowed(blanked),
+            None => Cow::Owned(without_comments(languages, &path)?),
+        };
+        Some(count(&path, &source, &wanted, &accessors))
     });
     let mut total: HashMap<String, usize> = HashMap::new();
-    for (name, count) in counted.into_iter().flatten() {
+    for (name, count) in counted.into_iter().flatten().flatten() {
         *total.entry(name.to_string()).or_default() += count;
     }
     Ok(total)
 }
 
+fn binary(source: &[u8]) -> bool {
+    source.iter().take(SNIFFED).any(|byte| *byte == 0)
+}
+
+fn parsed_for_comments(language: &Language, source: &[u8]) -> bool {
+    source.len() <= PARSED_UP_TO && !language.minified(source)
+}
+
+/// The file as it is counted, unless it is not text.
+fn without_comments(languages: &[Language], path: &Path) -> Option<Vec<u8>> {
+    if !path.is_file() {
+        return None;
+    }
+    let mut source = read(path);
+    if binary(&source) {
+        return None;
+    }
+    for language in language::for_path(languages, path) {
+        if parsed_for_comments(language, &source) {
+            unit::blank_comments(language, &mut source);
+        }
+    }
+    Some(source)
+}
+
 fn count<'a>(
-    languages: &[Language],
     path: &Path,
+    source: &[u8],
     wanted: &'a HashSet<String>,
     accessors: &HashMap<String, Vec<String>>,
 ) -> HashMap<&'a str, usize> {
     let mut counts = HashMap::new();
-    if !path.is_file() {
-        return counts;
-    }
-    let mut source = read(path);
-    if source.iter().take(SNIFFED).any(|byte| *byte == 0) {
-        return counts;
-    }
-    for language in language::for_path(languages, path) {
-        if source.len() <= PARSED_UP_TO && !language.minified(&source) {
-            unit::blank_comments(language, &mut source);
-        }
-    }
     let mut spelling = String::new();
-    let text = String::from_utf8_lossy(&source);
+    let text = String::from_utf8_lossy(source);
     let is_template = path
         .extension()
         .is_some_and(|extension| extension == "twig");

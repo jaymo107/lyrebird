@@ -1,6 +1,7 @@
 //! What installed dependencies declare, read when `unused` runs, so that nothing about a framework
 //! is written down here.
 
+use super::unused::LOOKS_FOR;
 use crate::language::Declarations;
 use std::collections::{HashMap, HashSet};
 
@@ -244,6 +245,63 @@ impl Vendor {
             }
         }
         found
+    }
+}
+
+/// What a dependency file could matter for, read without parsing it.
+#[derive(Default)]
+pub struct Outline {
+    /// The names after `class`, `trait`, `interface` and `enum`, even in comments and strings.
+    pub types: Vec<String>,
+    /// It may say that something looks for the subclasses of a type.
+    pub looks: bool,
+}
+
+pub fn outline(source: &[u8]) -> Outline {
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80;
+    let mut outline = Outline::default();
+    let mut at = 0;
+    while at < source.len() {
+        if !word(source[at]) {
+            at += 1;
+            continue;
+        }
+        let end = at + source[at..].iter().take_while(|&&byte| word(byte)).count();
+        let found = &source[at..end];
+        outline.looks |= LOOKS_FOR.iter().any(|name| name.as_bytes() == found);
+        if ["class", "trait", "interface", "enum"]
+            .iter()
+            .any(|keyword| found.eq_ignore_ascii_case(keyword.as_bytes()))
+        {
+            let name = after_comments(&source[end..]);
+            let length = name.iter().take_while(|&&byte| word(byte)).count();
+            if length > 0 {
+                let name = String::from_utf8_lossy(&name[..length]);
+                outline.types.push(name.into_owned());
+            }
+        }
+        at = end;
+    }
+    outline
+}
+
+/// `source` without the spaces and comments it starts with.
+fn after_comments(mut source: &[u8]) -> &[u8] {
+    loop {
+        source = source.trim_ascii_start();
+        let past = |end: &[u8]| {
+            source
+                .windows(end.len())
+                .position(|found| found == end)
+                .map_or(source.len(), |at| at + end.len())
+        };
+        if source.starts_with(b"/*") {
+            source = &source[past(b"*/")..];
+        } else if source.starts_with(b"//") || source.starts_with(b"#") {
+            source = &source[past(b"\n")..];
+        } else {
+            return source;
+        }
     }
 }
 

@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use unit::Parsed;
 
 macro_rules! output {
@@ -147,25 +148,35 @@ fn read(path: &Path) -> Vec<u8> {
     })
 }
 
-/// Runs `work` over the items on several threads and returns the results in the items' order.
+/// Runs `work` over the items on several threads and returns the results in the items' order. Each
+/// thread takes the next item when it is free, because large files tend to sit next to each other.
 fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sync) -> Vec<R> {
-    let chunk = items
-        .len()
-        .div_ceil(std::thread::available_parallelism().map_or(1, usize::from))
-        .max(1);
+    on_threads(usize::MAX, items, work)
+}
+
+/// `in_parallel` on at most `limit` threads.
+fn on_threads<T: Sync, R: Send>(
+    limit: usize,
+    items: &[T],
+    work: impl Fn(usize, &T) -> R + Sync,
+) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(limit)
+        .min(items.len());
+    let next = &AtomicUsize::new(0);
     let work = &work;
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = items
-            .chunks(chunk)
-            .enumerate()
-            .map(|(number, part)| {
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
                 std::thread::Builder::new()
                     .stack_size(STACK_BYTES)
                     .spawn_scoped(scope, move || {
-                        part.iter()
-                            .enumerate()
-                            .map(|(offset, item)| work(number * chunk + offset, item))
-                            .collect::<Vec<_>>()
+                        std::iter::from_fn(|| {
+                            let at = next.fetch_add(1, Ordering::Relaxed);
+                            Some((at, work(at, items.get(at)?)))
+                        })
+                        .collect::<Vec<_>>()
                     })
                     .expect("thread starts")
             })
@@ -174,7 +185,9 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sy
             .into_iter()
             .flat_map(|handle| handle.join().expect("work does not panic"))
             .collect()
-    })
+    });
+    done.sort_unstable_by_key(|(at, _)| *at);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 fn load(
@@ -301,40 +314,43 @@ fn scan(
     {
         return Err(format!("--only {only} matches no scanned file"));
     }
-    let matchers = matchers(&corpus);
-    let mut sources = Files::new(&root, &languages);
-    let mut build = |level| {
-        let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
-        report::drop_repeated(&mut groups);
-        let mut groups = component::combine(groups);
-        report::rank(&mut groups);
-        if let Some(only) = &only {
-            groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
-        }
-        groups
-    };
-    let mut groups = build(level);
-    let in_unused_language = |member: &Member| {
-        language::for_path(&languages, Path::new(&member.path))
+    let has_declarations = |path: &str| {
+        language::for_path(&languages, Path::new(path))
             .any(|language| language.declarations.is_some())
     };
-    if mark_unused
-        && groups
-            .iter()
-            .any(|group| group.members.iter().any(in_unused_language))
-        && let Ok(found) = unused::find(&languages, &root)
-        && !found.library
-    {
-        report::mark_unused(&mut groups, &found.items);
-    }
-    let more = level.next().map(|next| {
-        (
-            next,
-            build(next)
-                .iter()
-                .filter(|group| group.tier == next && (budget.is_none() || group.worth_listing()))
-                .count(),
-        )
+    let mut sources = Files::new(&root, &languages);
+    // The unused pass reads the whole repository again, so it runs while the matching does.
+    let (groups, more) = std::thread::scope(|scope| {
+        let unused = (mark_unused && corpus.files.iter().any(|file| has_declarations(file)))
+            .then(|| scope.spawn(|| unused::to_mark(&languages, &root)));
+        let matchers = matchers(&corpus);
+        let mut build = |level| {
+            let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
+            report::drop_repeated(&mut groups);
+            let mut groups = component::combine(groups);
+            report::rank(&mut groups);
+            if let Some(only) = &only {
+                groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
+            }
+            groups
+        };
+        let mut groups = build(level);
+        let more = level.next().map(|next| {
+            (
+                next,
+                build(next)
+                    .iter()
+                    .filter(|group| {
+                        group.tier == next && (budget.is_none() || group.worth_listing())
+                    })
+                    .count(),
+            )
+        });
+        if let Some(unused) = unused {
+            let items = unused.join().expect("the unused pass does not panic");
+            report::mark_unused(&mut groups, &items);
+        }
+        (groups, more)
     });
     let mut report = Report {
         version: report::VERSION.to_string(),

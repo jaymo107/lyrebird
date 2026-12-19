@@ -41,7 +41,7 @@ const FOLDER_LISTINGS: [&str; 7] = [
 const PATH_HELPERS: [(&str, &str); 2] = [("app_path", ""), ("base_path", "")];
 const DYNAMIC_FUNCTIONS: [&str; 3] = ["method_exists", "call_user_func", "call_user_func_array"];
 
-const LOOKS_FOR: [&str; 4] = [
+pub(super) const LOOKS_FOR: [&str; 4] = [
     "registerForAutoconfiguration",
     "is_subclass_of",
     "isSubclassOf",

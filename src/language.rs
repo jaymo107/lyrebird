@@ -70,7 +70,7 @@ pub fn is_library(repository: &Path) -> bool {
 }
 
 pub use php::unused::{may_be_called_from_outside, named_in_config};
-pub use php::vendor::{Vendor, folder as composer_folder, is_vendor_dir, stem};
+pub use php::vendor::{Vendor, folder as composer_folder, is_vendor_dir, outline, stem};
 
 pub type Declare = fn(&str, Node, &[u8]) -> Declarations;
 
