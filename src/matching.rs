@@ -650,6 +650,14 @@ pub fn saved_lines(lengths: &[usize], similarity: f64, added: usize) -> usize {
     alike.saturating_sub(added)
 }
 
+/// Lines saved when the unused copies are deleted and the rest are merged.
+pub fn saved_with_deletions(deleted: usize, kept: usize, kept_merge: usize) -> usize {
+    if kept < 2 {
+        return deleted;
+    }
+    deleted + kept_merge
+}
+
 fn group(
     kind: Kind,
     tier: Tier,
@@ -796,6 +804,18 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
     Some(group)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::saved_with_deletions;
+
+    #[test]
+    fn deletions_add_to_the_merge_only_when_two_copies_are_left() {
+        for (kept, saved) in [(0, 22), (1, 22), (2, 27)] {
+            assert_eq!(saved_with_deletions(22, kept, 5), saved, "{kept} kept");
+        }
+    }
+}
+
 #[cfg(kani)]
 mod proofs {
     use super::*;
@@ -813,5 +833,18 @@ mod proofs {
         kani::assume((0.0..=1.0).contains(&similarity));
         let [a, b, c] = lengths;
         assert!(saved_lines(&lengths, similarity, kani::any()) <= a + b + c - a.max(b).max(c));
+    }
+
+    #[kani::proof]
+    fn deletion_saving_is_bounded() {
+        let (deleted, kept, kept_merge, kept_lines): (usize, usize, usize, usize) = kani::any();
+        kani::assume(deleted <= 100_000 && kept_lines <= 100_000);
+        kani::assume(kept_merge <= kept_lines);
+        let saved = saved_with_deletions(deleted, kept, kept_merge);
+        assert!(saved >= deleted);
+        assert!(saved <= deleted + kept_lines);
+        if kept < 2 {
+            assert_eq!(saved, deleted);
+        }
     }
 }

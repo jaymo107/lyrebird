@@ -363,6 +363,7 @@ fn scan(
         if let Some(unused) = unused {
             let items = unused.join().expect("the unused pass does not panic");
             report::mark_unused(&mut groups, &items);
+            report::rank(&mut groups);
         }
         (groups, more)
     });

@@ -1,5 +1,5 @@
 use crate::component::Files;
-use crate::matching::{Group, Kind, Member, Tier};
+use crate::matching::{Group, Kind, Member, Tier, saved_lines, saved_with_deletions};
 use crate::unused::{Found, Unused};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -74,6 +74,27 @@ pub fn mark_unused(groups: &mut [Group], items: &[Unused]) {
                 .any(|item| item.start <= member.start && member.end <= item.end)
         });
     }
+    groups
+        .iter_mut()
+        .filter(|group| group.apart.is_none())
+        .for_each(price_deletions);
+}
+
+/// Prices the unused copies as deleted and only the rest as merged.
+fn price_deletions(group: &mut Group) {
+    let (unused, kept): (Vec<&Member>, Vec<&Member>) =
+        group.members.iter().partition(|member| member.unused);
+    if unused.is_empty() {
+        return;
+    }
+    let deleted = covered(unused)
+        .iter()
+        .map(|(_, first, last)| last - first + 1)
+        .sum();
+    let lengths: Vec<usize> = kept.iter().map(|m| m.end - m.start + 1).collect();
+    // The kept copies cannot save more than the whole group did, shared runs and traits included.
+    let kept_merge = saved_lines(&lengths, group.similarity, 0).min(group.removable);
+    group.removable = saved_with_deletions(deleted, kept.len(), kept_merge);
 }
 
 /// What the groups above have done with one line of a file.
@@ -85,9 +106,9 @@ struct Line {
 }
 
 /// The lines these members cover, each once, as `(path, first, last)`.
-fn covered(members: &[Member]) -> Vec<(&str, usize, usize)> {
+fn covered<'a>(members: impl IntoIterator<Item = &'a Member>) -> Vec<(&'a str, usize, usize)> {
     let mut ranges: Vec<_> = members
-        .iter()
+        .into_iter()
         .map(|member| (member.path.as_str(), member.start, member.end))
         .collect();
     ranges.sort_unstable();

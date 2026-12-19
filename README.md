@@ -130,7 +130,7 @@ The check is generous on purpose. A mention in any file Git tracks or would add 
 
 **It is not a list of code that is safe to delete.** Plugins, modules and other repositories may call these, and Lyrebird cannot see them. Items under `lib/public`, `modules/` and `extensions/` are marked `(may be called from outside)`, and a Composer library (`"type": "library"`, or a named package with no `type`) gets a warning. With `vendor/` installed (or the folder `composer.json` names as `vendor-dir`) it reads that to learn what the frameworks call, so there is no list to go out of date; without it, anything built directly on an outside parent is left alone. Under your own base class, such as a `BaseModel`, a public method is left alone only if the rest of its name is read through `->` or `::` somewhere (`->onSale` for `scopeOnSale`, `->payment_label` for `getPaymentLabelAttribute`), has four letters or more, and is not the name of something the repository declares. A hook that another repository calls, or a route name built at run time, can still be listed although it is called. Check before you delete.
 
-`scan` uses the same check, unless you pass `--no-unused`. When a PHP function in a group is one of these, its line ends in `(unused)` and the group gets one line, `nothing in this repo refers to 1 of 2: delete those, don't merge`, because merging code nobody calls is wasted work. It adds nothing for items marked `(may be called from outside)` or in a library, and it is skipped outside Git and when no group holds PHP. It reads the repository a second time, while the matching runs, and parses the `vendor/` packages your classes build on, so a default `scan` takes 1.1 to 1.9 times as long as with `--no-unused` without `vendor/`, and up to about 3 times with it. Use `--no-unused` where that matters.
+`scan` uses the same check, unless you pass `--no-unused`. When a PHP function in a group is one of these, its line ends in `(unused)` and the group gets one line, `nothing in this repo refers to 1 of 2: delete those, don't merge`, because merging code nobody calls is wasted work. Those copies count as deleted, so the group's `~N removable` is their lines plus what merging the rest would save, and the groups are ranked again. It adds nothing for items marked `(may be called from outside)` or in a library, and it is skipped outside Git and when no group holds PHP. It reads the repository a second time, while the matching runs, and parses the `vendor/` packages your classes build on, so a default `scan` takes 1.1 to 1.9 times as long as with `--no-unused` without `vendor/`, and up to about 3 times with it. Use `--no-unused` where that matters.
 
 `--budget`, `--all` and `--json` work as for `scan`.
 
@@ -350,7 +350,7 @@ flowchart TD
     P --> A["Mark groups to keep apart:<br/>migrations, generated files,<br/>runs of declarations"]
     A --> D["Rank and drop repeats. Where functions differ in structure,<br/>count only the statements every copy shares"]
     D --> J["Join template and script groups<br/>from the same files, and rank again"]
-    J --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside)"]
+    J --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside),<br/>price them as deleted and rank again"]
     U --> O["Short text report, or --json"]
 ```
 
