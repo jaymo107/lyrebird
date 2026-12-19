@@ -294,7 +294,7 @@ Planted copies of blocks with 12 or more tags and attributes, up to 300 per proj
 
 Monica 5.x is the low end of most rows. With no minimum block size (`SMALLEST=0 spike/plant_vue.py`), recall is 35-96% over 13 projects.
 
-Precision, against AI labels (`bench/LABELS.md`): of the top 5 listed template groups in 16 projects, 42 of 62 were worth merging, above the target of 60%. Most of these came from a first judge that the second found generous. Size does not separate them: 29 of 41 above 30 lines, 13 of 19 at or below. The formula above was chosen from an earlier round of hand reading.
+The precision of template groups is not yet reliably measured (`bench/LABELS.md`). The target is 60% worth merging. The formula above was chosen from an earlier round of hand reading.
 
 Estimates against 12 real refactor commits in Koel, solidtime and InvoiceShelf, each picked because `scan` flags the code beforehand (`spike/history.py estimates <binary>`): 692 lines estimated, 1,259 removed, 3 within 30%. Most miss low, and three were priced at 2 lines or fewer.
 
@@ -307,7 +307,7 @@ Estimates against 12 real refactor commits in Koel, solidtime and InvoiceShelf, 
 | Pixelfed | none | none | 25% | 48% | 6 lines |
 | Monica 5.x | 0 of 2 | 0 of 2 | 21% | 62% | 8 lines |
 
-Tried and left out: **flagging the copy that lacks something the others have** (an attribute, a condition). The flagged differences were nearly all deliberate, and it missed the one known case.
+Tried and left out: **flagging the copy that lacks something the others have** (an attribute, a condition). The flagged differences were nearly all deliberate.
 
 Templates add to scan time. Over the `.vue`, `.ts` and `.js` files of 16 projects, `scan --no-unused` took 1.1 to 6.9 times as long as with each `<template>` block blanked. The target was twice; 11 miss it, though no scan took more than 0.9s.
 

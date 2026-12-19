@@ -242,7 +242,7 @@ We compared what `scan` prices repeated code at with what real commits removed. 
 
 Over 12 commits the estimates came to 692 lines and 1,259 were removed. Three estimates were within 30%, and most were too low. Treat the number as a way to rank, not a promise. `spike/history.py estimates <binary>` prints all twelve.
 
-An AI judge read the top 5 template groups of 16 projects and found 42 of 62 worth merging. A second model checking a sample was stricter, so read that as generous. See [bench/LABELS.md](bench/LABELS.md).
+How often a listed template group is worth merging is not yet reliably measured. See [bench/LABELS.md](bench/LABELS.md).
 
 Copies also hide bugs. Pixelfed's `GroupMembers.vue` repeats its member list four times: three mark the founder with `member.role == 'founder'`, and the fourth still checks `member.is_admin`.
 
