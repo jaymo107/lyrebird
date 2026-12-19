@@ -91,6 +91,12 @@ pub struct Language {
     pub closures: &'static [&'static str],
     pub called: &'static [ChildOf],
     pub named_by: &'static [ChildOf],
+    /// What gives variables a value, with the field that names them.
+    pub assigns: &'static [ChildOf],
+    /// Writing through these changes what a variable points at, not the variable.
+    pub through: &'static [&'static str],
+    /// Writing to these changes the variable they start with.
+    pub bases: &'static [&'static str],
     pub skipped_files: &'static [&'static str],
     pub minified_line: Option<usize>,
     pub headers: &'static [&'static str],
@@ -212,6 +218,19 @@ fn php() -> Language {
         closures: &["anonymous_function"],
         called: &[],
         named_by: &[],
+        assigns: &[
+            ("assignment_expression", "left"),
+            ("augmented_assignment_expression", "left"),
+            ("reference_assignment_expression", "left"),
+            ("update_expression", "argument"),
+        ],
+        through: &[
+            "member_access_expression",
+            "nullsafe_member_access_expression",
+            "scoped_property_access_expression",
+        ],
+        // An array is a value, so writing one element changes the variable.
+        bases: &["subscript_expression"],
         skipped_files: &[],
         minified_line: None,
         headers: &[],
@@ -278,6 +297,14 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
             ("public_field_definition", "name"),
             ("assignment_expression", "left"),
         ],
+        assigns: &[
+            ("variable_declarator", "name"),
+            ("assignment_expression", "left"),
+            ("augmented_assignment_expression", "left"),
+            ("update_expression", "argument"),
+        ],
+        through: &["member_expression", "subscript_expression"],
+        bases: &[],
         skipped_files: &[".test.", ".spec.", ".min."],
         minified_line: Some(300),
         headers: &[],

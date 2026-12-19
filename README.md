@@ -40,13 +40,14 @@ lyrebird scan app
 [2] functions x2, 15 lines each, ~15 removable, sim 1.00, differs: Consignment|Shipment; $consignment|$shipment; getWeight|mass
   pairs/Parcel.php:7-21 priceFor
   pairs/RenamedSymbols.php:7-21 costOf
-[3] functions x3, 13 lines each, ~6 removable, sim 0.62, structure differs
-  pairs/Drifted.php:7-18 summarise
-  pairs/ExtraLine.php:7-19 summarise
-  pairs/Ledger.php:7-18 summarise
+[3] statements x2, 12 lines each, ~6 removable, sim 1.00, identical
+  passage/Brew.php:9-20 execute
+  passage/Craft.php:9-20 execute
 ```
 
-Groups are ranked by roughly how many lines a merge would save, after the new function and its calls are added back. Loose matches count for less. Groups that would save nothing are only counted; `--all` lists them. `functions` are whole functions that match; `statements` are matching passages inside functions.
+Groups are ranked by roughly how many lines a merge would save, after the new function and its calls are added back. Groups that would save nothing are only counted; `--all` lists them. `functions` are whole functions that match; `statements` are matching passages inside functions.
+
+Where functions differ in structure, only the statements every copy shares are counted, and the header names them: `same lines 7-14, 15-26 of the first copy`. A run of them does not count if it would need more than three values passed in or would have to hand back more than one variable, so nothing counted needs a flag or a branch. When no run counts, the header says `structure differs`.
 
 PHP methods that are identical in several classes are priced as one trait that each of those classes uses, and methods held by the same classes go into the same trait. As with templates, a trait that would save fewer than five lines counts as saving nothing:
 
@@ -242,7 +243,7 @@ We compared what `scan` prices repeated code at with what real commits removed. 
 | solidtime | [`0e9f652`](https://github.com/solidtime-io/solidtime/commit/0e9f652d) | Table sorting and its header cell | 227 | 92 |
 | Koel | [`d0fa7fc`](https://github.com/koel/koel/commit/d0fa7fc57) | A sortable column header | 0 | 68 |
 
-Over 12 commits the estimates came to 692 lines and 1,259 were removed. Three estimates were within 30%, and most were too low. Treat the number as a way to rank, not a promise. `spike/history.py estimates <binary>` prints all twelve.
+Over 12 commits the estimates came to 688 lines and 1,259 were removed. Three estimates were within 30%, and most were too low. Treat the number as a way to rank, not a promise. `spike/history.py estimates <binary>` prints all twelve.
 
 How often a listed template group is worth merging is not yet reliably measured. See [bench/LABELS.md](bench/LABELS.md).
 
@@ -336,8 +337,9 @@ flowchart TD
     R --> S["Find repeated runs of statements<br/>and of template elements"]
     F --> P["Group them: exact, similar or related<br/>and estimate the lines a merge would save"]
     S --> P
-    P --> D["Rank, drop repeats, join template<br/>and script groups from the same files"]
-    D --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside)"]
+    P --> D["Rank and drop repeats. Where functions differ in structure,<br/>count only the statements every copy shares"]
+    D --> J["Join template and script groups<br/>from the same files, and rank again"]
+    J --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside)"]
     U --> O["Short text report, or --json"]
 ```
 

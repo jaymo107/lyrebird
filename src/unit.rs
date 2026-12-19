@@ -8,6 +8,8 @@ pub struct Function {
     pub name: String,
     pub lines: (usize, usize),
     pub bytes: (usize, usize),
+    /// Where the body starts, which is how its `Block` is found again.
+    pub body: usize,
     pub shape: Vec<u64>,
     pub names: Vec<u64>,
     pub single_statement: bool,
@@ -32,6 +34,7 @@ pub struct Statement {
 
 pub struct Block {
     pub file: usize,
+    pub start: usize,
     pub function: String,
     pub statements: Vec<Statement>,
 }
@@ -208,7 +211,7 @@ fn collect(
             statements(language, node)
                 .split(|statement| is_slot(language, *statement, source))
                 .filter(|run| !run.is_empty())
-                .map(|run| block(language, run, source, file, enclosing)),
+                .map(|run| block(language, node, run, source, file, enclosing)),
         );
     }
     let mut cursor = node.walk();
@@ -282,6 +285,7 @@ fn function(
         name: name.to_string(),
         lines: lines(node),
         bytes: (node.start_byte(), node.end_byte()),
+        body: body.start_byte(),
         shape: tokens.shape,
         names: tokens.names,
         single_statement: !language.markup && children == 1,
@@ -290,6 +294,7 @@ fn function(
 
 fn block(
     language: &Language,
+    node: Node,
     statements: &[Node],
     source: &[u8],
     file: usize,
@@ -313,6 +318,7 @@ fn block(
         .collect();
     Block {
         file,
+        start: node.start_byte(),
         function: function.to_string(),
         statements,
     }
@@ -440,6 +446,10 @@ fn walk(
 pub struct Leaf {
     pub start: usize,
     pub fixed: bool,
+    /// A variable, or a literal that may name one inside it.
+    pub mentions: bool,
+    /// A variable that is given a value here.
+    pub written: bool,
     pub text: String,
 }
 
@@ -450,7 +460,15 @@ pub fn leaves(language: &Language, source: &[u8]) -> Vec<Leaf> {
         .expect("grammar matches the tree-sitter version");
     let mut found = Vec::new();
     if let Some(tree) = parser.parse((language.prepare)(source), None) {
-        collect_leaves(language, tree.root_node(), None, source, None, &mut found);
+        collect_leaves(
+            language,
+            tree.root_node(),
+            None,
+            source,
+            None,
+            false,
+            &mut found,
+        );
     }
     found
 }
@@ -461,6 +479,7 @@ fn collect_leaves(
     parent: Option<Node>,
     source: &[u8],
     skip: Option<Node>,
+    written: bool,
     found: &mut Vec<Leaf>,
 ) {
     if language.ignored.contains(&node.kind())
@@ -478,9 +497,12 @@ fn collect_leaves(
             }
             false => value.into_owned(),
         };
+        let variable = language.variables.contains(&node.kind());
         found.push(Leaf {
             start: node.start_byte(),
             fixed: language.fixed.contains(&node.kind()),
+            mentions: variable || language.literals.contains(&node.kind()),
+            written: written && variable,
             text: value,
         });
         return;
@@ -490,9 +512,15 @@ fn collect_leaves(
     } else {
         None
     };
+    let target = field(language.assigns, node).map(|child| child.id());
     let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        collect_leaves(language, child, Some(node), source, skip, found);
+    for (at, child) in node.children(&mut cursor).enumerate() {
+        let written = match node.kind() {
+            kind if language.through.contains(&kind) => false,
+            kind if language.bases.contains(&kind) => written && at == 0,
+            _ => written || target == Some(child.id()),
+        };
+        collect_leaves(language, child, Some(node), source, skip, written, found);
     }
 }
 

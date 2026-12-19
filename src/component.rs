@@ -81,12 +81,37 @@ impl<'a> Files<'a> {
         parts
     }
 
+    /// The variables a run of a function's statements gives a value that the rest of the function
+    /// reads, which a new function for the run would have to hand back.
+    pub fn handed_back(&mut self, function: &Member, run: &Member) -> usize {
+        self.load(std::slice::from_ref(function), false);
+        let later = Member {
+            bytes: (run.bytes.1, function.bytes.1),
+            ..function.clone()
+        };
+        let later = self.leaves(&later, false);
+        // A string can name a variable too: inside it, or without the `$`, as `compact` takes it.
+        let read = |name: &str| {
+            let mut mentions = later.iter().filter(|leaf| leaf.mentions);
+            mentions.any(|leaf| {
+                leaf.text.trim_matches(['\'', '"']) == name.trim_start_matches('$')
+                    || unit::words(&leaf.text).any(|word| word == name)
+            })
+        };
+        let written: HashSet<&str> = self
+            .leaves(run, false)
+            .iter()
+            .filter(|leaf| leaf.written)
+            .map(|leaf| leaf.text.as_str())
+            .collect();
+        written.into_iter().filter(|name| read(name)).count()
+    }
+
     /// The sets of words that differ between copies. A name that differs in ten places is one set,
     /// because a component takes it as one prop.
-    pub fn differing(&mut self, group: &Group) -> Vec<Vec<String>> {
-        let members = &group.members;
-        self.load(members, group.kind.is_markup());
-        if group.kind.is_markup() {
+    pub fn differing(&mut self, members: &[Member], markup: bool) -> Vec<Vec<String>> {
+        self.load(members, markup);
+        if markup {
             let copies: Vec<Vec<Part>> = members.iter().map(|member| self.parts(member)).collect();
             return differing(&copies[0], &copies, &pairs_in_order(&copies));
         }
@@ -138,7 +163,7 @@ impl<'a> Files<'a> {
         let copies: Vec<Vec<Part>> = members.iter().map(|member| self.parts(member)).collect();
         let base = &copies[longest];
         let aligned: Vec<Vec<(usize, usize)>> =
-            copies.iter().map(|copy| align(base, copy)).collect();
+            copies.iter().map(|copy| align_names(base, copy)).collect();
         let repeated: f64 = (0..members.len())
             .filter(|&at| at != longest)
             .map(|at| {
@@ -240,18 +265,27 @@ fn in_stretches(pairs: &[(usize, usize)], parts: usize) -> usize {
 }
 
 fn pairs_in_order(copies: &[Vec<Part>]) -> Vec<Vec<(usize, usize)>> {
-    copies.iter().map(|copy| align(&copies[0], copy)).collect()
+    copies
+        .iter()
+        .map(|copy| align_names(&copies[0], copy))
+        .collect()
 }
 
 /// The longest run of tag and attribute names two copies share in order, as pairs of positions.
-fn align(base: &[Part], copy: &[Part]) -> Vec<(usize, usize)> {
-    let same = |at: usize, other: usize| base[at].0 == copy[other].0;
-    let shortest = base.len().min(copy.len());
+fn align_names(base: &[Part], copy: &[Part]) -> Vec<(usize, usize)> {
+    align(base.len(), copy.len(), |at, other| {
+        base[at].0 == copy[other].0
+    })
+}
+
+/// The longest run of things two sequences share in order, as pairs of positions.
+pub fn align(base: usize, copy: usize, same: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+    let shortest = base.min(copy);
     let start = (0..shortest).take_while(|&at| same(at, at)).count();
     let end = (0..shortest - start)
-        .take_while(|&back| same(base.len() - 1 - back, copy.len() - 1 - back))
+        .take_while(|&back| same(base - 1 - back, copy - 1 - back))
         .count();
-    let (rows, columns) = (base.len() - start - end, copy.len() - start - end);
+    let (rows, columns) = (base - start - end, copy - start - end);
     let mut pairs: Vec<(usize, usize)> = (0..start).map(|at| (at, at)).collect();
     if rows * columns <= ALIGNED_AT_MOST {
         let width = columns + 1;
@@ -280,7 +314,7 @@ fn align(base: &[Part], copy: &[Part]) -> Vec<(usize, usize)> {
     pairs.extend(
         (0..end)
             .rev()
-            .map(|back| (base.len() - 1 - back, copy.len() - 1 - back)),
+            .map(|back| (base - 1 - back, copy - 1 - back)),
     );
     pairs
 }

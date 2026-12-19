@@ -33,6 +33,8 @@ PARSER_VERSION = "5.6.2"
 SNAPSHOT = "2"  # bump when what a snapshot holds changes
 LEVELS = ("exact", "similar", "related")
 TOP = 10
+# How many differences `differs` shows at most (report.rs).
+DIFFERENCES_SHOWN = 3
 TOP_TEMPLATES = 5
 TEMPLATE_KINDS = ("elements", "siblings", "components")
 PLANTERS = {"php": "plant.php", "vue": "plant_vue.py", "ts": "plant_ts.py"}
@@ -302,6 +304,15 @@ def match_label(keys, labels):
             if score > best_score:
                 best, best_score = label, score
     return best
+
+
+def many_valued(groups):
+    """Listed value-only function groups whose `differs` is full, so they may take more than three values."""
+    return [
+        group
+        for group in listed(groups)
+        if group["kind"] == "functions" and group["similarity"] == 1 and len(group["differs"].split("; ")) >= DIFFERENCES_SHOWN
+    ]
 
 
 def marked(groups):
@@ -713,8 +724,22 @@ def report_labels(projects, results, labels):
         if lines:
             print(f"{title}:")
             print("\n".join(f"  {line}" for line in lines))
+    report_many_valued(projects, results, labels["top"])
     report_templates(projects, results, labels["top"])
     report_marks(projects, results, labels["unused"])
+
+
+def report_many_valued(projects, results, labels):
+    count = Counter()
+    for name in projects:
+        mine = [label for label in labels if label[0] == name]
+        for group in many_valued(results[name]["scans"][1]):
+            label = find_label(group, mine)
+            count[label[1] if label else "unread"] += 1
+    print(
+        f"\nValue-only function groups with {DIFFERENCES_SHOWN} or more differences, still listed: "
+        f"{sum(count.values())} ({count['act']} act, {count['not']} not, {count['unread']} unread)"
+    )
 
 
 def precision(count):

@@ -65,6 +65,14 @@ class Labels(unittest.TestCase):
         self.assertEqual(run.top_groups(code + markup), code[:10])
         self.assertEqual(run.template_groups(code + markup), markup[:5])
 
+    def test_value_only_functions_with_many_differences_are_picked_out(self):
+        many = "differs: a|b; c|d; e|f"
+        groups = [group() | {"similarity": 1, "differs": differs} for differs in (many, "differs: a|b; c|d", "identical")]
+        groups.append(group(kind="statements") | {"similarity": 1, "differs": many})
+        groups.append(group() | {"similarity": 0.8, "differs": "same lines 1-9, 11-20, 22-30 of the first copy"})
+        groups.append(group(removable=0) | {"similarity": 1, "differs": many})
+        self.assertEqual(run.many_valued(groups), groups[:1])
+
     def test_precision_is_a_range_while_groups_are_unread(self):
         self.assertEqual(run.precision({"act": 3, "not": 7}), "30%")
         self.assertEqual(run.precision({"act": 1, "not": 1, "unread": 2}), "25-75%")
