@@ -3194,6 +3194,97 @@ fn unused_still_skips_a_class_with_a_parent_it_does_not_know() {
 }
 
 #[test]
+fn unused_follows_the_apps_own_base_classes_to_an_unread_parent() {
+    // `neverAsked` and `total` are written, but nothing reads them.
+    let words = "<?php\n$q->recent()->hidden()->body(); Post::onSale(); $post->payment_label; $room->tidy();\n$neverAsked = $total;\n".to_string();
+    let model = "use Illuminate\\Database\\Eloquent\\Model;";
+    let child =
+        |file: &'static str, header: &str, members: &[String]| (file, class(header, members));
+    let dir = unused_repo_of_methods(
+        "unused-app-base",
+        &[
+            child(
+                "app/Models/Root.php",
+                &format!("namespace App\\Models;\n\n{model}\n\nabstract class Root extends Model"),
+                &[],
+            ),
+            child(
+                "app/Models/Base.php",
+                "namespace App\\Models;\n\nabstract class Base extends Root",
+                &[],
+            ),
+            child(
+                "app/Models/Post.php",
+                "namespace App\\Models;\n\nclass Post extends Base",
+                &[
+                    public("scopeRecent"),
+                    public("scopeOnSale"),
+                    public("getPaymentLabelAttribute"),
+                    // Nothing writes `neverAsked`, so this is dead under the app's own base.
+                    public("scopeNeverAsked"),
+                    // `->tidy` is the call to the method of that name below.
+                    public("scopeTidy"),
+                    method("private function scopeHidden()"),
+                ],
+            ),
+            // Its own `Base`, which builds on nothing.
+            child(
+                "app/Reports/Base.php",
+                "namespace App\\Reports;\n\nabstract class Base",
+                &[],
+            ),
+            child(
+                "app/Reports/Sales.php",
+                "namespace App\\Other;\n\nuse App\\Reports\\Base;\n\nclass Sales extends Base",
+                &[public("salesTotal")],
+            ),
+            // Only `extends` passes this on: a trait's and an interface's parents do not.
+            child(
+                "app/Logs.php",
+                "trait Logs",
+                &["    use Vendor\\Package\\Writes;\n".to_string()],
+            ),
+            child(
+                "app/Sends.php",
+                "interface Sends extends \\Vendor\\Package\\Sender",
+                &[],
+            ),
+            child(
+                "app/Plain.php",
+                "class Plain implements Sends",
+                &["    use Logs;\n".to_string()],
+            ),
+            child(
+                "app/Note.php",
+                "class Note extends Plain",
+                &[public("noteBody")],
+            ),
+            child(
+                "app/First.php",
+                "class First extends Second",
+                &[public("goRound")],
+            ),
+            child("app/Second.php", "class Second extends First", &[]),
+            child("app/Room.php", "class Room", &[public("tidy")]),
+            ("app/words.php", words),
+        ],
+    );
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        sorted(listed_unused(&output)),
+        [
+            "First::goRound",
+            "Note::noteBody",
+            "Post::scopeHidden",
+            "Post::scopeNeverAsked",
+            "Post::scopeTidy",
+            "Sales::salesTotal"
+        ]
+    );
+}
+
+#[test]
 fn unused_leaves_alone_methods_named_after_a_trait_it_cannot_read() {
     let send = "use Vendor\\Auth\\SendsEmails;";
     let dir = unused_repo_of_methods(

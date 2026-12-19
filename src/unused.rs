@@ -492,6 +492,7 @@ fn mentions(
         .iter()
         .map(|(name, _)| key(name))
         .chain(stems.map(key))
+        .chain(conventional(&names))
         .collect();
     let mut accessors: HashMap<String, Vec<String>> = HashMap::new();
     for (name, class) in &names {
@@ -572,13 +573,17 @@ fn count<'a>(
             }
         }
     }
+    for arrow in ["->", "::"] {
+        for segment in text.split(arrow).skip(1) {
+            if let Some(wanted) = wanted.get(&accessed(leading_name(segment))) {
+                *counts.entry(wanted.as_str()).or_default() += 1;
+            }
+        }
+    }
     if is_template {
         // `cart.itemCount` in a template calls `getItemCount`.
         for segment in text.split('.').skip(1) {
-            let end = segment
-                .find(|c: char| !c.is_alphanumeric() && c != '_')
-                .unwrap_or(segment.len());
-            write_key(&segment[..end], &mut spelling);
+            write_key(leading_name(segment), &mut spelling);
             for method in accessors.get(&spelling).into_iter().flatten() {
                 if let Some(method) = wanted.get(method) {
                     *counts.entry(method.as_str()).or_default() += 1;
@@ -587,6 +592,31 @@ fn count<'a>(
         }
     }
     counts
+}
+
+/// The name `text` starts with.
+fn leading_name(text: &str) -> &str {
+    let end = text
+        .find(|c: char| !c.is_alphanumeric() && c != '_')
+        .unwrap_or(text.len());
+    &text[..end]
+}
+
+/// How a name read through `->` or `::` is counted, apart from the word on its own.
+fn accessed(name: &str) -> String {
+    format!("->{}", key(name))
+}
+
+/// What to count as accessed: the inner names of each name, but not one the repository declares
+/// itself, because `$users->deletePhoto()` calls that method and not `actionDeletePhoto`.
+fn conventional<'a>(names: &'a [(&String, bool)]) -> impl Iterator<Item = String> + 'a {
+    let declared: HashSet<String> = names.iter().map(|(name, _)| key(name)).collect();
+    names
+        .iter()
+        .flat_map(|(name, _)| inner_names(name))
+        // `->to` and `::on` are read everywhere.
+        .filter(move |inner| inner.len() > 3 && !declared.contains(&key(inner)))
+        .map(accessed)
 }
 
 /// Whether code outside the repository may call this method without naming it here.
@@ -642,10 +672,43 @@ fn may_be_called(
     users_unknown && !method.private
         || unknown && (subclass && !method.private || contract || outside && method.protected)
         || !method.private && named_after_unread_trait(&method.name, class, by_name, vendor)
+        // Further down, only a name built around an accessed one: leaving every method of such a class
+        // alone hid far more dead code than it cleared false marks.
+        || unknown
+            && !method.private
+            && extends_outside(class, by_name)
+            && inner_names(&method.name).any(|name| mentions.contains_key(&accessed(name)))
         || accessor
         || outside
             && (built_from_string(&method.name, strings)
                 || built_around_a_string(&method.name, strings))
+}
+
+/// Whether `class` extends an outside class, itself or through the app's own base classes. Traits and
+/// interfaces do not pass this on: following theirs would hide dead code.
+fn extends_outside<'a>(
+    class: &'a DeclaredClass,
+    by_name: &HashMap<&str, Vec<&'a DeclaredClass>>,
+) -> bool {
+    let mut seen = HashSet::new();
+    let mut next = vec![class];
+    while let Some(class) = next.pop() {
+        let extended = class
+            .parents
+            .iter()
+            .zip(&class.qualified)
+            .filter(|(name, _)| class.extends.contains(name));
+        for (name, full) in extended {
+            if is_outside(name, full, class, by_name) {
+                return true;
+            }
+            if seen.insert(full) {
+                let found = by_name.get(name.as_str()).into_iter().flatten();
+                next.extend(found.filter(|found| !full.contains('\\') || found.full_name == *full));
+            }
+        }
+    }
+    false
 }
 
 /// Whether a trait that is neither declared nor installed, used here or by one of the app's own traits,
@@ -793,17 +856,28 @@ fn built_around_a_string(name: &str, strings: &HashSet<String>) -> bool {
 
 /// `'export'` next to `exportCsv`: something may put the rest of the name on at run time.
 fn built_from_string(name: &str, strings: &HashSet<String>) -> bool {
-    let starts: Vec<usize> = name
-        .char_indices()
+    let without_last = word_starts(name).last().map(|at| &name[..at]);
+    inner_names(name)
+        .chain(without_last)
+        .any(|part| part.len() > 3 && strings.contains(&key(part)))
+}
+
+/// Where each word of `name` after the first begins.
+fn word_starts(name: &str) -> impl DoubleEndedIterator<Item = usize> {
+    name.char_indices()
         .filter(|(at, c)| *at > 0 && c.is_uppercase())
         .map(|(at, _)| at)
-        .collect();
-    let (Some(&second), Some(&last)) = (starts.first(), starts.last()) else {
-        return false;
-    };
-    let middle = (second < last).then(|| &name[second..last]);
-    [Some(&name[second..]), Some(&name[..last]), middle]
-        .into_iter()
-        .flatten()
-        .any(|part| part.len() > 3 && strings.contains(&key(part)))
+}
+
+/// `name` without its first word, and without its last as well: `OnSale` in `scopeOnSale`,
+/// `PaymentLabel` in `getPaymentLabelAttribute`.
+fn inner_names(name: &str) -> impl Iterator<Item = &str> {
+    let second = word_starts(name).next();
+    let last = word_starts(name).next_back();
+    let rest = second.map(|second| &name[second..]);
+    let middle = second
+        .zip(last)
+        .filter(|(second, last)| second < last)
+        .map(|(second, last)| &name[second..last]);
+    rest.into_iter().chain(middle)
 }
