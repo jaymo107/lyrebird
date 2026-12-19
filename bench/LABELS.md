@@ -9,6 +9,7 @@ A second model, shown the rule but not the labels, checks a random sample of eac
 | First 80 groups | | | 32 (4 random per project) | 3, all close calls |
 | 185 items added with the Vue and TypeScript projects | Claude Sonnet 5.5 | Claude Opus 5.5 | 63 (up to 4 random per project) | 11, 5 of them close calls |
 | 44 groups that entered a top 10 when function groups were first priced by shared runs, under the rule below | Claude Sonnet 5.5 | Claude Opus 5.5 | 10 at random | 0 |
+| 29 groups that entered a top 10 when some code was kept apart | Claude Sonnet 5.5 | Claude Opus 5.5 | 8 at random | 1 |
 
 A person then ruled on those 11. A blind second opinion from Claude Opus 5.5, given their principles and not their answers, agreed on 8 of the 10 they had decided, and its answer was taken on those they differed on or left open. The final answers match the first judge on 6 of 11 and the second on 5, so the rule below was rewritten. The first judge's `act` was wrong on 5 of 10; **labels made under the old rule, which is all the others but the last row's, are not yet reliable.**
 

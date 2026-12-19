@@ -4902,3 +4902,192 @@ fn a_group_priced_at_nothing_is_still_found_and_hides_nothing() {
     assert!(short.contains("statements x2, 10 lines each"), "{short}");
     assert!(!short.contains("functions x2"), "{short}");
 }
+
+fn php_class(name: &str, body: &str) -> String {
+    format!(
+        "<?php\n\nclass {name}\n{{\n    public function up($table)\n    {{\n{body}\n    }}\n}}\n"
+    )
+}
+
+fn column_steps() -> String {
+    ["columns", "rows"]
+        .iter()
+        .flat_map(|part| {
+            OPERATORS.map(|op| format!("        $total = $table->{part} {op} $total;\n"))
+        })
+        .collect()
+}
+
+fn route_file(prefix: &str, last: &str) -> String {
+    let routes: String = (0..8)
+        .map(|n| {
+            format!("    Route::get('/{prefix}{n}', [{prefix}Controller::class, '{prefix}{n}']){last};\n")
+        })
+        .collect();
+    format!("<?php\n\nRoute::middleware('web')->group(function () {{\n{routes}}});\n")
+}
+
+fn barrel(prefix: &str) -> String {
+    (0..16)
+        .map(|n| format!("export {{ {prefix}{n} }} from './{prefix}{n}'\n"))
+        .collect()
+}
+
+const PANEL: &str = "<template>\n  <div class=\"panel\">\n    <header class=\"panel-header\">\n      <h2 class=\"panel-title\">Panel title</h2>\n      <p class=\"panel-help\">Panel help</p>\n    </header>\n    <section class=\"panel-body\">\n      <label class=\"panel-label\">Panel label</label>\n      <input class=\"panel-input\" type=\"text\" />\n      <span class=\"panel-error\">Panel error</span>\n      <label class=\"panel-label-0\">Panel label0</label>\n      <input class=\"panel-input-0\" type=\"text\" />\n      <label class=\"panel-label-1\">Panel label1</label>\n      <input class=\"panel-input-1\" type=\"text\" />\n      <label class=\"panel-label-2\">Panel label2</label>\n      <input class=\"panel-input-2\" type=\"text\" />\n      <label class=\"panel-label-3\">Panel label3</label>\n      <input class=\"panel-input-3\" type=\"text\" />\n    </section>\n    <footer class=\"panel-footer\">\n      <button class=\"panel-cancel\" type=\"button\">Cancel</button>\n      <button class=\"panel-save\" type=\"submit\">Save</button>\n    </footer>\n  </div>\n</template>\n";
+
+const TSCONFIG: &str = "{\n  // comments, as tsc allows\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    /* \"@/*\": [\"./wrong/*\"] */\n    \"paths\": { \"@/*\": [\"./resources/js/*\"] }\n  }\n}\n";
+
+fn write_files(dir: &std::path::Path, files: &[(&str, String)]) {
+    for (name, contents) in files {
+        std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+        write(dir, name, contents);
+    }
+}
+
+type Case = (&'static str, Vec<(String, String)>, Option<&'static str>);
+
+#[test]
+fn code_kept_apart_is_listed_only_with_all() {
+    let steps = php_class("Users", &column_steps());
+    let ui = "resources/js/components/ui";
+    let panels = |folder: &str, contents: &str| {
+        [
+            (format!("{folder}/first/Panel.vue"), contents.to_string()),
+            (format!("{folder}/second/Panel.vue"), contents.to_string()),
+        ]
+    };
+    let two = |a: &str, b: &str, contents: [String; 2]| {
+        let [first, second] = contents;
+        vec![(a.to_string(), first), (b.to_string(), second)]
+    };
+    let with_config = |aliases: &str| {
+        let mut files = panels(ui, PANEL).to_vec();
+        files.push((
+            "components.json".to_string(),
+            format!("{{\"aliases\": {{{aliases}}}}}"),
+        ));
+        files.push(("tsconfig.json".to_string(), TSCONFIG.to_string()));
+        files
+    };
+    let marked = format!("<!-- @generated -->\n{PANEL}");
+    let deep = format!("{PANEL}<!-- do not edit -->\n");
+    let same_routes = route_file("user", "");
+    let cases: Vec<Case> = vec![
+        (
+            "migrations",
+            two(
+                "database/migrations/a.php",
+                "database/migrations/b.php",
+                [steps.clone(), steps.clone()],
+            ),
+            Some("migration"),
+        ),
+        (
+            "one-copy-outside",
+            two(
+                "database/migrations/a.php",
+                "app/b.php",
+                [steps.clone(), steps.clone()],
+            ),
+            None,
+        ),
+        (
+            "ui-alias",
+            with_config("\"ui\": \"@/components/ui\""),
+            Some("generated"),
+        ),
+        (
+            "components-alias",
+            with_config("\"components\": \"@/components\""),
+            Some("generated"),
+        ),
+        ("no-config", panels(ui, PANEL).to_vec(), None),
+        ("header", panels("src", &marked).to_vec(), Some("generated")),
+        (
+            "header-too-deep",
+            panels("src", &deep.replace("<!--", "\n\n<!--")).to_vec(),
+            None,
+        ),
+        (
+            "routes",
+            two(
+                "routes/a.php",
+                "routes/b.php",
+                [route_file("user", ""), route_file("team", "")],
+            ),
+            Some("declarations"),
+        ),
+        (
+            "identical-routes",
+            two(
+                "routes/a.php",
+                "routes/b.php",
+                [same_routes.clone(), same_routes.clone()],
+            ),
+            None,
+        ),
+        (
+            "routes-with-variables",
+            two(
+                "routes/a.php",
+                "routes/b.php",
+                [
+                    route_file("user", "->name($request)"),
+                    route_file("team", "->name($request)"),
+                ],
+            ),
+            None,
+        ),
+        (
+            "barrels",
+            two("a/index.ts", "b/index.ts", [barrel("Card"), barrel("Menu")]),
+            Some("declarations"),
+        ),
+    ];
+    for (case, files, apart) in cases {
+        let dir = temp_dir(&format!("apart-{case}"));
+        for (name, contents) in &files {
+            write_files(&dir, &[(name, contents.clone())]);
+        }
+        let report = scan_dir(&dir, &[]);
+        let default = text(&run_in(&["scan"], &dir));
+        let all = text(&run_in(&["scan", "--all"], &dir));
+        std::fs::remove_dir_all(dir).unwrap();
+        let group = &report["groups"][0];
+        assert_eq!(group["apart"].as_str(), apart, "{case}: {report}");
+        let listed = |output: &str| output.contains("\n[1] ");
+        assert!(listed(&all), "{case}: {all}");
+        assert_eq!(listed(&default), apart.is_none(), "{case}: {default}");
+        if let Some(reason) = apart {
+            assert!(all.contains(&format!("({reason})")), "{case}: {all}");
+            assert!(default.contains("~0 removable lines"), "{case}: {default}");
+            assert!(default.contains("kept apart"), "{case}: {default}");
+        }
+    }
+}
+
+#[test]
+fn hidden_group_does_not_hide_groups_below_it() {
+    let dir = temp_dir("apart-reveals");
+    let steps = column_steps();
+    let part: String = steps
+        .lines()
+        .take(8)
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let script = |body: &str| format!("<?php\n\nfunction up($table)\n{{\n{body}\n}}\n");
+    write_files(
+        &dir,
+        &[
+            ("database/migrations/a.php", script(&steps)),
+            ("database/migrations/b.php", script(&steps)),
+            (
+                "app/Sync.php",
+                script(&format!("{part}    return save($total);")),
+            ),
+        ],
+    );
+    let default = text(&run_in(&["scan"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(default.contains("app/Sync.php"), "{default}");
+}

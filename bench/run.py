@@ -273,7 +273,8 @@ def compare(project, old, new):
 
 def listed(groups):
     """The groups default `scan` lists, in its order."""
-    return [group for group in groups if group["tier"] == "related" or group["removable"] > 0]
+    listable = (group for group in groups if not group.get("apart"))
+    return [group for group in listable if group["tier"] == "related" or group["removable"] > 0]
 
 
 def template_groups(groups):

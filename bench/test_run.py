@@ -59,6 +59,10 @@ class Labels(unittest.TestCase):
         groups = [group(removable=0), group(removable=3), group(removable=0, tier="related")]
         self.assertEqual(run.listed(groups), groups[1:])
 
+    def test_the_top_leaves_out_groups_kept_apart(self):
+        groups = [group() | {"apart": "migration"}, group()]
+        self.assertEqual(run.listed(groups), groups[1:])
+
     def test_template_groups_are_a_slice_of_their_own(self):
         code = [group((f"{n}.ts", "f", 1, 9), (f"{n}b.ts", "f", 1, 9)) for n in range(12)]
         markup = [group((f"{n}.vue", "<a>", 1, 9), (f"{n}b.vue", "<a>", 1, 9), kind="elements") for n in range(7)]

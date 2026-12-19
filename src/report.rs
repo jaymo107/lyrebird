@@ -43,7 +43,7 @@ pub fn credited(groups: &[Group]) -> Vec<f64> {
     groups
         .iter()
         .map(|group| {
-            if group.removable == 0 {
+            if group.removable == 0 || group.apart.is_some() {
                 return 0.0;
             }
             let lines: HashSet<(&str, usize)> = group
@@ -83,6 +83,7 @@ pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group))
     let mut listed_in: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     let mut rescued: HashSet<(usize, usize)> = HashSet::new();
     let mut priced_away: HashSet<usize> = HashSet::new();
+    let mut apart: HashSet<usize> = HashSet::new();
     let mut revealed: HashSet<(usize, usize)> = HashSet::new();
     let mut kept = 0;
     groups.retain_mut(|group| {
@@ -125,17 +126,25 @@ pub fn drop_repeated(groups: &mut Vec<Group>, mut price: impl FnMut(&mut Group))
                 return true;
             }
             // A group priced away is not listed, so what only it hid is. That claims no lines
-            // for the groups below either, which then stay as they were.
-            let uncovered = group.worth_listing()
-                && hiders.all(|earlier| priced_away.contains(earlier))
+            // for the groups below either, which then stay as they were. A group kept apart is
+            // not listed by default either, but it hides what is kept apart with it.
+            let listable = group.apart.is_none();
+            let unlisted = |earlier: &usize| {
+                priced_away.contains(earlier) || listable && apart.contains(earlier)
+            };
+            let uncovered = group.saves_lines()
+                && hiders.all(unlisted)
                 && lines.iter().filter(|line| revealed.contains(*line)).count() * 2 <= lines.len();
-            if uncovered {
+            if uncovered && listable {
                 revealed.extend(lines);
             }
             return uncovered;
         }
-        if saved > 0 && !group.worth_listing() {
+        if saved > 0 && !group.saves_lines() {
             priced_away.insert(kept);
+        }
+        if group.apart.is_some() {
+            apart.insert(kept);
         }
         for line in lines {
             listed_in.entry(line).or_default().push(kept);
@@ -209,8 +218,11 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
     let advice = group.trait_classes.map_or_else(String::new, |classes| {
         format!(", move into a trait used by {classes} classes")
     });
+    let apart = group
+        .apart
+        .map_or_else(String::new, |reason| format!(" ({})", reason.name()));
     let mut out = format!(
-        "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}{advice}\n",
+        "[{number}] {weaker}{} x{}, {} lines each, ~{} removable, sim {:.2}, {}{advice}{apart}\n",
         group.kind.name(),
         match group.kind {
             Kind::Components => group.files().len(),
@@ -302,8 +314,13 @@ pub fn text(
     );
     let mut left: Vec<f64> = Vec::new();
     let mut saving_nothing = 0;
+    let mut kept_apart = 0;
     let mut listed = 0;
     for (group, credit) in report.groups.iter_mut().zip(credits) {
+        if budget.is_some() && group.apart.is_some() {
+            kept_apart += 1;
+            continue;
+        }
         if budget.is_some() && !group.worth_listing() {
             saving_nothing += 1;
             continue;
@@ -348,6 +365,17 @@ pub fn text(
         };
         writeln!(out, "{saving_nothing} more {groups} no lines; see --all")
             .expect("writing to a String");
+    }
+    if kept_apart > 0 {
+        let groups = match kept_apart {
+            1 => "group",
+            _ => "groups",
+        };
+        writeln!(
+            out,
+            "{kept_apart} {groups} of generated code, migrations or declarations kept apart; see --all"
+        )
+        .expect("writing to a String");
     }
     if let Some((next, count)) = more.filter(|m| m.1 > 0) {
         writeln!(out, "{count} more groups with --level {}", next.name())
