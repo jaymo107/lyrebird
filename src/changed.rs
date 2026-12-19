@@ -495,3 +495,77 @@ fn innermost(elements: &[Function], found: Vec<(usize, Vec<Shown>)>) -> Vec<(usi
     kept.sort_by_key(|(index, _)| *index);
     kept
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    // Assumed rather than checked by `Hunk::parse`: `git diff -U0` never writes anything else.
+    // The new side is the old one moved by the hunks above, and hunks do not overlap.
+    fn git_hunks<const COUNT: usize>() -> [Hunk; COUNT] {
+        let (mut free, mut delta) = (1, 0isize);
+        std::array::from_fn(|_| {
+            // Narrow types keep the solver fast; most of each `usize` stays zero.
+            let (old_start, old_len, new_len): (u16, u8, u8) = kani::any();
+            let (old_start, old_len, new_len) = (
+                usize::from(old_start),
+                usize::from(old_len),
+                usize::from(new_len),
+            );
+            kani::assume(old_len > 0 || new_len > 0);
+            // An empty side names the line before it.
+            let first = old_start + usize::from(old_len == 0);
+            kani::assume(first >= free);
+            free = first + old_len;
+            let new_start = first
+                .checked_add_signed(delta)
+                .expect("earlier hunks remove only lines above this one")
+                - usize::from(new_len == 0);
+            delta += new_len as isize - old_len as isize;
+            Hunk {
+                old_start,
+                old_len,
+                new_start,
+                new_len,
+                removed: Vec::new(),
+                added: Vec::new(),
+            }
+        })
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn shifted_lines_stay_in_order_and_unchanged_ones_move_with_the_hunks_above() {
+        // Two, not three: three take minutes, and two already cover a line between hunks.
+        let hunks: [Hunk; 2] = git_hunks();
+        let (line, later): (u16, u16) = kani::any();
+        let (line, later) = (usize::from(line), usize::from(later));
+        kani::assume(1 <= line && line <= later);
+        let moved = shifted(&hunks, line);
+        assert!(1 <= moved && moved <= shifted(&hunks, later));
+        let (mut removed, mut delta) = (false, 0isize);
+        for hunk in &hunks {
+            removed |= (hunk.old_start..hunk.old_start + hunk.old_len).contains(&line);
+            if hunk.old_start + hunk.old_len.max(1) <= line {
+                delta += hunk.new_len as isize - hunk.old_len as isize;
+            }
+        }
+        if !removed {
+            assert!(line.checked_add_signed(delta) == Some(moved));
+        }
+    }
+
+    #[kani::proof]
+    fn a_hunk_touches_the_lines_it_removes_or_splits() {
+        let [hunk]: [Hunk; 1] = git_hunks();
+        let (start, end): (u16, u16) = kani::any();
+        let (start, end) = (usize::from(start), usize::from(end));
+        kani::assume(1 <= start && start <= end);
+        let at = hunk.old_start;
+        let expected = match hunk.old_len {
+            0 => start <= at && at < end,
+            len => start.max(at) <= end.min(at + len - 1),
+        };
+        assert!(hunk.touches((start, end)) == expected);
+    }
+}

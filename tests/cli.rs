@@ -5139,3 +5139,201 @@ fn hidden_group_does_not_hide_groups_below_it() {
     std::fs::remove_dir_all(dir).unwrap();
     assert!(default.contains("app/Sync.php"), "{default}");
 }
+
+struct Seeded(u64);
+
+impl Seeded {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % limit as u64) as usize
+    }
+}
+
+/// Each inner list is one statement, so a test knows where every statement starts and ends.
+fn generated_statements(rng: &mut Seeded, count: usize, vars: &[&str]) -> Vec<Vec<String>> {
+    (0..count)
+        .map(|_| {
+            let mut picked = [""; 3];
+            picked.fill_with(|| vars[rng.below(vars.len())]);
+            let [a, b, c] = picked;
+            let n = rng.below(900);
+            match rng.below(10) {
+                0 => vec![format!("${a} = ${b} + {n};")],
+                1 => vec![format!("${a} = strlen(${b}) * ${c};")],
+                2 => vec![format!("${a}[] = [${b}, ${c}, {n}];")],
+                3 => vec![format!("${a}->save(${b}, 'key{n}');")],
+                4 => vec![
+                    format!("if (${a} > {n}) {{"),
+                    format!("    ${b} = ${c};"),
+                    "}".to_string(),
+                ],
+                5 => vec![
+                    format!("foreach (${a} as ${b}) {{"),
+                    format!("    ${c} += ${b};"),
+                    "}".to_string(),
+                ],
+                6 => vec![
+                    format!("while (${a} < ${b}) {{"),
+                    format!("    ${a}++;"),
+                    "}".to_string(),
+                ],
+                7 => vec![format!("${a} = ${b} ?? max(${c}, {n});")],
+                8 => vec![format!("echo ${a} . ${b}->name . ${c};")],
+                _ => vec![format!("${a} = new Money(${b}, -${c});")],
+            }
+        })
+        .collect()
+}
+
+struct Planted {
+    path: &'static str,
+    lines: Vec<String>,
+    function: (usize, usize),
+    statements: Vec<(usize, usize)>,
+}
+
+fn planted(path: &'static str, padding: usize, body: &[Vec<String>]) -> Planted {
+    let mut lines = vec!["<?php".to_string()];
+    lines.extend((0..padding).map(|_| "//".to_string()));
+    lines.push(format!("class {}", path.trim_end_matches(".php")));
+    lines.push("{".to_string());
+    let first = lines.len() + 1;
+    lines.push("    public function run($input)".to_string());
+    lines.push("    {".to_string());
+    let mut statements = Vec::new();
+    for statement in body {
+        let start = lines.len() + 1;
+        lines.extend(statement.iter().map(|line| format!("        {line}")));
+        statements.push((start, lines.len()));
+        if statement.len() > 1 {
+            statements.push((start + 1, start + 1));
+        }
+    }
+    lines.push("    }".to_string());
+    let function = (first, lines.len());
+    lines.push("}".to_string());
+    Planted {
+        path,
+        lines,
+        function,
+        statements,
+    }
+}
+
+fn generated_project(seed: u64) -> Vec<Planted> {
+    const VARS: [&str; 5] = ["total", "rows", "item", "limit", "carry"];
+    const RENAMED: [&str; 5] = ["sum", "records", "entry", "ceiling", "spare"];
+    let mut rng = Seeded(seed);
+    let count = 8 + rng.below(13);
+    let state = rng.0;
+    let original = generated_statements(&mut rng, count, &VARS);
+    let renamed = generated_statements(&mut Seeded(state), count, &RENAMED);
+    let mut near = original.clone();
+    near.insert(count / 2, vec!["report($input);".to_string()]);
+    let mut borrower = generated_statements(&mut rng, 6, &VARS);
+    borrower.extend_from_slice(&original[1..7]);
+    let other = generated_statements(&mut rng, count, &VARS);
+    [
+        ("Original.php", original),
+        ("Renamed.php", renamed),
+        ("Near.php", near),
+        ("Borrower.php", borrower),
+        ("Other.php", other),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(padding, (path, body))| planted(path, padding, &body))
+    .collect()
+}
+
+/// A line with its variables, numbers and class name blanked: what an exact match may change.
+fn skeleton(line: &str) -> String {
+    let mut out = String::new();
+    let mut blanking = false;
+    for letter in line.trim().chars() {
+        if blanking && (letter.is_ascii_alphanumeric() || letter == '_') {
+            continue;
+        }
+        blanking = letter == '$' || letter.is_ascii_digit();
+        out.push(if letter.is_ascii_digit() { '0' } else { letter });
+    }
+    out
+}
+
+fn assert_ranges_are_planted(seed: u64, project: &[Planted], group: &Value) {
+    let mut bodies = Vec::new();
+    for member in group["members"].as_array().unwrap() {
+        let path = member["path"].as_str().unwrap();
+        let file = project.iter().find(|file| file.path == path).unwrap();
+        let start = member["start"].as_u64().unwrap() as usize;
+        let end = member["end"].as_u64().unwrap() as usize;
+        if group["kind"] == "functions" {
+            assert_eq!((start, end), file.function, "seed {seed} {path}: {group}");
+        } else {
+            let starts = file.statements.iter().any(|span| span.0 == start);
+            let ends = file.statements.iter().any(|span| span.1 == end);
+            assert!(starts && ends && start <= end, "seed {seed}: {group}");
+        }
+        let body: Vec<String> = file.lines[start - 1..end]
+            .iter()
+            .map(|l| skeleton(l))
+            .collect();
+        bodies.push(body);
+    }
+    if group["tier"] == "exact" {
+        assert!(
+            bodies.windows(2).all(|pair| pair[0] == pair[1]),
+            "seed {seed}: {group}"
+        );
+    }
+}
+
+#[test]
+fn generated_projects_keep_the_rules() {
+    for seed in [1, 7, 42, 1234, 99991] {
+        let dir = temp_dir(&format!("property-{seed}"));
+        let project = generated_project(seed);
+        for file in &project {
+            write(&dir, file.path, &file.lines.join("\n"));
+        }
+        for level in ["exact", "similar"] {
+            let args = ["scan", "--level", level, "--json"];
+            let first = run_in(&args, &dir).stdout;
+            assert!(first == run_in(&args, &dir).stdout, "seed {seed} {level}");
+            let report: Value = serde_json::from_slice(&first).unwrap();
+            let together = groups_listing(&report, &["Original.php"]);
+            assert!(!together.is_empty(), "seed {seed} {level}: {report}");
+            assert_eq!(
+                together,
+                groups_listing(&report, &["Renamed.php"]),
+                "seed {seed} {level}"
+            );
+            for group in report["groups"].as_array().unwrap() {
+                assert_ranges_are_planted(seed, &project, group);
+                let count = |name: &str| group[name].as_u64().unwrap();
+                let members = group["members"].as_array().unwrap().len() as u64;
+                assert!(
+                    count("removable") <= (members - 1) * count("lines"),
+                    "seed {seed}: {group}"
+                );
+            }
+        }
+        assert!(
+            run_in(&["scan"], &dir).stdout == run_in(&["scan"], &dir).stdout,
+            "seed {seed}"
+        );
+        std::fs::remove_file(dir.join("Borrower.php")).unwrap();
+        std::fs::remove_file(dir.join("Near.php")).unwrap();
+        std::fs::remove_file(dir.join("Other.php")).unwrap();
+        let alone: Value =
+            serde_json::from_slice(&run_in(&["scan", "--level", "exact", "--json"], &dir).stdout)
+                .unwrap();
+        let pair = ["Original.php", "Renamed.php"];
+        let whole = groups_with(&alone, "functions", &pair);
+        assert_eq!(whole.len(), 1, "seed {seed}: {alone}");
+        assert_eq!(whole[0]["tier"], "exact", "seed {seed}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
