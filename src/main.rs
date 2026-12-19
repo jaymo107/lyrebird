@@ -38,6 +38,7 @@ fn write_output(text: std::fmt::Arguments) -> Result<(), String> {
 const SKIPPED_DIRECTORIES: [&str; 2] = ["tests", "test"];
 const STACK_BYTES: usize = 256 << 20;
 const MATCHES_SHOWN: usize = 3;
+const PASSAGE_MEMBERS_SHOWN: usize = 3;
 
 #[derive(Parser)]
 #[command(version, about = "Find duplicated code")]
@@ -455,19 +456,25 @@ fn check(files: &[PathBuf], root: &Path, level: Tier) -> Result<bool, String> {
     found |= groups.iter().any(|group| group.members.iter().any(ours));
     report::drop_repeated(&mut groups);
     for group in &groups {
-        let (mine, others): (Vec<&Member>, Vec<&Member>) =
+        let (mut mine, others): (Vec<&Member>, Vec<&Member>) =
             group.members.iter().partition(|member| ours(member));
         let covered = |member: &Member| printed.iter().any(|function| function.contains(member));
         if mine.iter().all(|member| covered(member)) {
             continue;
         }
+        mine.sort_by_key(|member| covered(member));
+        // Copies elsewhere are what the reader cannot already see, so they get all slots but one.
+        let first = PASSAGE_MEMBERS_SHOWN
+            .saturating_sub(others.len())
+            .clamp(1, mine.len());
+        let ordered = [&mine[..first], &others, &mine[first..]].concat();
         let mut out = format!(
             "{} x{}, {} lines each\n",
             group.kind.name(),
             group.members.len(),
             group.lines
         );
-        report::member_lines(&mut out, &[mine, others].concat(), report::MEMBER_CAP);
+        report::member_lines(&mut out, &ordered, PASSAGE_MEMBERS_SHOWN);
         output!("{out}");
     }
     if !found {
