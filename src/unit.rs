@@ -12,6 +12,7 @@ pub struct Function {
     pub body: usize,
     pub shape: Vec<u64>,
     pub names: Vec<u64>,
+    pub values: u64,
     pub single_statement: bool,
 }
 
@@ -81,6 +82,7 @@ impl Parsed {
 struct Tokens {
     shape: Vec<u64>,
     names: Vec<u64>,
+    values: u64,
     returns: bool,
 }
 
@@ -290,6 +292,7 @@ fn function(
         body: body.start_byte(),
         shape: tokens.shape,
         names: tokens.names,
+        values: tokens.values,
         single_statement: !language.markup && children == 1,
     })
 }
@@ -453,6 +456,9 @@ fn walk(
     if language.ignored.contains(&kind) || skip.is_some_and(|skipped| skipped.id() == node.id()) {
         return;
     }
+    if node.child_count() == 0 && !language.variables.contains(&kind) {
+        out.values = fold(out.values, [hash(language, &text(node, source))]);
+    }
     if !node.is_named() {
         if is_operator(kind) {
             out.shape.push(hash(language, kind));
@@ -478,6 +484,9 @@ fn walk(
             blanked
         });
         out.names.push(kept);
+        if label == "lit" {
+            out.values = fold(out.values, [hash(language, &text(node, source))]);
+        }
         return;
     }
     out.shape.push(hash(language, kind));
