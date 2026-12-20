@@ -188,6 +188,7 @@ struct Profile {
     runs: [Vec<(usize, f64)>; 2],
     totals: [f64; 2],
     single_statement: bool,
+    same_values: bool,
     tokens: usize,
 }
 
@@ -271,6 +272,9 @@ impl<'a> Matcher<'a> {
                 runs,
                 totals: [0.0; 2],
                 single_statement: function.single_statement,
+                same_values: members
+                    .iter()
+                    .all(|&member| functions[member].values == function.values),
                 tokens: function.shape.len(),
             });
         }
@@ -419,8 +423,15 @@ impl<'a> Matcher<'a> {
 
     fn self_match(&self, class: usize) -> bool {
         let profile = &self.profiles[class];
-        self.classes[class].len() > 1
-            && profile.totals[usize::from(profile.single_statement)] >= self.floor
+        if self.classes[class].len() < 2 {
+            return false;
+        }
+        // Copies with the same names and values need no rarity evidence, only size: the rarity
+        // floor grows with the project and would drop them.
+        if profile.single_statement && profile.same_values && profile.tokens >= SAME_NAMES_TOKENS {
+            return true;
+        }
+        profile.totals[usize::from(profile.single_statement)] >= self.floor
     }
 
     pub fn matches_of(&self, function: usize) -> Vec<(usize, Match)> {

@@ -5755,3 +5755,41 @@ fn unused_ignores_names_written_in_a_dismissal() {
     std::fs::remove_dir_all(dir).unwrap();
     assert!(output.contains("priceFor"), "{output}");
 }
+
+fn rules_file(class: &str, rules: &str) -> String {
+    format!(
+        "<?php\n\nclass {class}\n{{\n    public function rules(): array\n    {{\n        return [\n{rules}        ];\n    }}\n}}\n"
+    )
+}
+
+#[test]
+fn identical_short_functions_are_found_in_a_large_project() {
+    let dir = temp_dir("identical-short");
+    let rules = "            'title' => ['required', 'string', 'min:3', 'max:80', 'unique:posts,title', 'regex:/^[A-Za-z][A-Za-z0-9 ]*$/'],\n            'status' => ['required', new Enum(PostStatus::class)],\n";
+    write(&dir, "StorePost.php", &rules_file("StorePost", rules));
+    write(&dir, "CreatePost.php", &rules_file("CreatePost", rules));
+    let strict = rules.replace("'required'", "true");
+    write(&dir, "StrictPost.php", &rules_file("StrictPost", &strict));
+    write(
+        &dir,
+        "LoosePost.php",
+        &rules_file("LoosePost", &strict.replace("true", "false")),
+    );
+    for index in 0..40 {
+        let filler =
+            format!("            'field{index}' => ['required', 'string', 'max:{index}'],\n");
+        write(
+            &dir,
+            &format!("Filler{index}.php"),
+            &rules_file(&format!("Filler{index}"), &filler),
+        );
+    }
+    let report: Value =
+        serde_json::from_slice(&run_in(&["scan", "--json", "--all"], &dir).stdout).unwrap();
+    assert_eq!(
+        groups_listing(&report, &["StorePost.php", "CreatePost.php"]).len(),
+        1
+    );
+    assert!(groups_listing(&report, &["StrictPost.php", "LoosePost.php"]).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
