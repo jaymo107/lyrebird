@@ -8,7 +8,8 @@ Arms: A no tool. B told about `lyrebird check` in its system prompt. C is arm A 
 that hands back `check` output for the finished work (skipped, and equal to A, when check says nothing).
 Tasks are in agent_reuse_tasks.json (or the file in spike/ named by LYREBIRD_AGENT_TASKS) and were written before any run. Each run gets a fresh clone of the pinned
 project, the same model, and the same tools. Results are kept under LYREBIRD_AGENT_RUNS (default
-~/.cache/lyrebird-agent-runs): runs/ holds the throwaway clones, results/ one folder per run.
+/tmp/lyrebird-agent-runs, and never under the home folder, whose instruction files a clone there would load):
+runs/ holds the throwaway clones, results/ one folder per run.
 The binary is copied from LYREBIRD_BIN (default target/release/lyrebird) so a rebuild cannot change a batch."""
 
 import argparse
@@ -24,7 +25,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-BASE = os.path.expanduser(os.environ.get("LYREBIRD_AGENT_RUNS", "~/.cache/lyrebird-agent-runs"))
+BASE = os.path.realpath(os.path.expanduser(os.environ.get("LYREBIRD_AGENT_RUNS", "/tmp/lyrebird-agent-runs")))
+HOME = os.path.realpath(os.path.expanduser("~"))
 CLONES = os.path.expanduser(os.environ.get("LYREBIRD_CORPUS_DIR", "~/.cache/lyrebird-corpus"))
 MODEL = os.environ.get("LYREBIRD_AGENT_MODEL", "claude-sonnet-5-5")
 SPEC = json.load(open(os.path.join(HERE, os.environ.get("LYREBIRD_AGENT_TASKS", "agent_reuse_tasks.json"))))
@@ -271,6 +273,9 @@ def execute(task, arm, rep, bindir, project, cap):
 
 
 def command_run(options):
+    if BASE == HOME or BASE.startswith(HOME + os.sep):
+        print(f"LYREBIRD_AGENT_RUNS ({BASE}) is under the home folder, so runs would load its instruction files", file=sys.stderr)
+        sys.exit(2)
     tasks = [t for t in SPEC["tasks"] if not options.tasks or t["id"] in options.tasks.split(",")]
     arms = [a for a in options.arms.split(",") if a != "C"]
     if "C" in options.arms.split(",") and "A" not in arms:
