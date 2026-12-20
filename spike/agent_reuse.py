@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Does an agent that has `lyrebird check` reuse more code? Runs `claude -p` on fixed feature requests.
 
-  agent_reuse.py run [--tasks id,id] [--arms A,B,C] [--reps 3] [--jobs 3] [--max-runs N]
+  agent_reuse.py run --budget-usd N [--tasks id,id] [--arms A,B,C] [--reps 3] [--jobs 3] [--max-runs N]
   agent_reuse.py report [--results DIR]
 
 Arms: A no tool. B told about `lyrebird check` in its system prompt. C is arm A plus one follow-up message
 that hands back `check` output for the finished work (skipped, and equal to A, when check says nothing).
-Tasks are in agent_reuse_tasks.json and were written before any run. Each run gets a fresh clone of the pinned
+Tasks are in agent_reuse_tasks.json (or the file in spike/ named by LYREBIRD_AGENT_TASKS) and were written before any run. Each run gets a fresh clone of the pinned
 project, the same model, and the same tools. Results are kept under LYREBIRD_AGENT_RUNS (default
 ~/.cache/lyrebird-agent-runs): runs/ holds the throwaway clones, results/ one folder per run.
 The binary is copied from LYREBIRD_BIN (default target/release/lyrebird) so a rebuild cannot change a batch."""
@@ -27,7 +27,8 @@ ROOT = os.path.dirname(HERE)
 BASE = os.path.expanduser(os.environ.get("LYREBIRD_AGENT_RUNS", "~/.cache/lyrebird-agent-runs"))
 CLONES = os.path.expanduser(os.environ.get("LYREBIRD_CORPUS_DIR", "~/.cache/lyrebird-corpus"))
 MODEL = os.environ.get("LYREBIRD_AGENT_MODEL", "claude-sonnet-5-5")
-SPEC = json.load(open(os.path.join(HERE, "agent_reuse_tasks.json")))
+SPEC = json.load(open(os.path.join(HERE, os.environ.get("LYREBIRD_AGENT_TASKS", "agent_reuse_tasks.json"))))
+CODE = (".php", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".vue")
 BASH_BASE = ["php -l *", "git diff*", "git status*", "ls*"]
 RUN_TIMEOUT = 1200
 LEVELS = ("exact", "similar", "related")
@@ -67,7 +68,7 @@ def claude(prompt, cwd, env, arm, resume=None, outfile=None):
     command = [
         "claude", "-p", "--model", MODEL, "--setting-sources", "project", "--disable-slash-commands",
         "--strict-mcp-config", "--tools", "Read,Grep,Glob,Edit,Write,Bash", "--permission-mode", "acceptEdits",
-        "--max-budget-usd", "4", "--output-format", "stream-json", "--verbose",
+        "--max-budget-usd", "1", "--output-format", "stream-json", "--verbose",
     ]
     for pattern in allowed:
         command += ["--allowedTools", f"Bash({pattern})"]
@@ -185,16 +186,16 @@ def flagged_lines(files, check):
 def measure(root, task, bindir):
     env = {**os.environ, "PATH": bindir + os.pathsep + os.environ["PATH"]}
     files, patch = added_lines(root)
-    php = [f for f in files if f.endswith(".php") and os.path.exists(os.path.join(root, f))]
-    check = run(["lyrebird", "check", *php], cwd=root, env=env) if php else ""
+    code = [f for f in files if f.endswith(CODE) and os.path.exists(os.path.join(root, f))]
+    check = run(["lyrebird", "check", *code], cwd=root, env=env) if code else ""
     changed = run(["lyrebird", "check", "--changed"], cwd=root, env=env)
     dup, dup_runs = flagged_lines(files, check)
     added = sum(len(v) for v in files.values())
-    php_added = sum(len(files[f]) for f in php)
+    code_added = sum(len(files[f]) for f in code)
     added_text = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++"))
-    lint = [f for f in php if "No syntax errors" not in run(["php", "-l", f], cwd=root)]
+    lint = [f for f in code if f.endswith(".php") and "No syntax errors" not in run(["php", "-l", f], cwd=root)]
     return {
-        "files": sorted(files), "added": added, "added_php": php_added,
+        "files": sorted(files), "added": added, "added_code": code_added,
         "dup_exact": dup["exact"], "dup_similar": dup["similar"], "dup_related": dup["related"], "dup_runs": dup_runs,
         "reused": [p for p in task["reuse"] if re.search(p, added_text)] if task["reuse"] else None,
         "lint_failures": lint, "check_output": check, "changed_output": changed, "patch": patch,
@@ -222,12 +223,25 @@ def save(folder, name, summary, measured, extra):
         json.dump({"name": name, **extra, **summary, **keep}, file, indent=1)
 
 
-def execute(task, arm, rep, bindir, project):
+def spent(results):
+    total = 0.0
+    for name in os.listdir(results) if os.path.isdir(results) else []:
+        try:
+            row = json.load(open(os.path.join(results, name, "summary.json")))
+        except (OSError, ValueError):
+            continue
+        total += row.get("extra_cost", 0) if row["arm"] == "C" else row["cost"]
+    return total
+
+
+def execute(task, arm, rep, bindir, project, cap):
     results = os.path.join(BASE, "results")
     ident = f"{task['id']}.{arm}.{rep}"
     folder = os.path.join(results, ident)
     if os.path.exists(os.path.join(folder, "summary.json")):
         return ident, "kept"
+    if spent(results) >= cap:
+        return ident, "skipped: budget"
     clone = os.path.join(BASE, "runs", ident)
     shutil.rmtree(clone, ignore_errors=True)
     os.makedirs(os.path.dirname(clone), exist_ok=True)
@@ -266,7 +280,7 @@ def command_run(options):
     bindir, project = prepare_binary(), ensure_project()
     print(f"{len(jobs)} runs, model {MODEL}, lyrebird at {run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT).strip()}", flush=True)
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
-        futures = [pool.submit(execute, t, a, r, bindir, project) for t, a, r in jobs]
+        futures = [pool.submit(execute, t, a, r, bindir, project, options.budget_usd) for t, a, r in jobs]
         for future in concurrent.futures.as_completed(futures):
             try:
                 print(*future.result(), flush=True)
@@ -296,6 +310,7 @@ def load_rows(results):
         if row["arm"] != "C":
             seen = parse_events(open(os.path.join(folder, "events.jsonl")).read(), 0)
             row["lyrebird_calls"], row["edits_after_check"] = seen["lyrebird_calls"], seen["edits_after_check"]
+        row.setdefault("added_code", row.get("added_php", 0))
         rows[name] = row
     for row in rows.values():
         if row["arm"] == "C":
@@ -315,15 +330,15 @@ def command_report(options):
     arms = sorted({r["arm"] for r in rows})
     tasks = [t["id"] for t in SPEC["tasks"]]
     print("per arm, mean±sd over all runs")
-    print(f"{'arm':3} {'n':>3} {'php added':>10} {'flagged':>9} {'in runs':>8} {'reused':>7} {'ran check':>10} {'cost$':>11} {'secs':>9} {'turns':>8} {'lint fails':>10}")
+    print(f"{'arm':3} {'n':>3} {'code added':>10} {'flagged':>9} {'in runs':>8} {'reused':>7} {'ran check':>10} {'cost$':>11} {'secs':>9} {'turns':>8} {'lint fails':>10}")
     for arm in arms:
         group = [r for r in rows if r["arm"] == arm]
         usable = [r for r in group if r["reused"] is not None]
-        print(f"{arm:3} {len(group):>3} {spread(r['added_php'] for r in group):>10} {spread(r['dup_flagged'] for r in group):>9} "
+        print(f"{arm:3} {len(group):>3} {spread(r['added_code'] for r in group):>10} {spread(r['dup_flagged'] for r in group):>9} "
               f"{spread(r['dup_runs'] for r in group):>8} {sum(bool(r['reused']) for r in usable):>3}/{len(usable):<3} "
               f"{sum(bool(r['lyrebird_calls']) for r in group):>5}/{len(group):<4} {statistics.mean(r['cost'] for r in group):>5.3f}±{statistics.pstdev(r['cost'] for r in group):.3f} "
               f"{spread(r['seconds'] for r in group):>9} {spread(r['turns'] for r in group):>8} {sum(bool(r['lint_failures']) for r in group):>10}")
-    print("\nper task, mean over runs: php lines added / flagged as exact or similar copies / copy-of-nothing runs (reuse marker found)")
+    print("\nper task, mean over runs: code lines added / flagged as exact or similar copies / copy-of-nothing runs (reuse marker found)")
     print(f"{'task':28}" + "".join(f"{a:>22}" for a in arms))
     for task in tasks:
         cells = []
@@ -331,7 +346,7 @@ def command_report(options):
             group = [r for r in rows if r["task"] == task and r["arm"] == arm]
             marked = [bool(r["reused"]) for r in group if r["reused"] is not None]
             reuse = f" r{sum(marked)}/{len(marked)}" if marked else ""
-            cells.append(f"{statistics.mean(r['added_php'] for r in group):.0f}/{statistics.mean(r['dup_flagged'] for r in group):.0f}{reuse}")
+            cells.append(f"{statistics.mean(r['added_code'] for r in group):.0f}/{statistics.mean(r['dup_flagged'] for r in group):.0f}{reuse}")
         print(f"{task:28}" + "".join(f"{c:>22}" for c in cells))
     print("\nrepeat spread: mean within-cell sd of flagged lines")
     for arm in arms:
@@ -363,6 +378,7 @@ def main():
     runner.add_argument("--reps", type=int, default=1)
     runner.add_argument("--jobs", type=int, default=3)
     runner.add_argument("--max-runs", type=int, default=0)
+    runner.add_argument("--budget-usd", type=float, required=True)
     reporter = sub.add_parser("report")
     reporter.add_argument("--results", default=os.path.join(BASE, "results"))
     options = parser.parse_args()
