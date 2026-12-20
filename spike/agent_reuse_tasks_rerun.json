@@ -1,0 +1,37 @@
+{
+  "project": {
+    "name": "solidtime",
+    "url": "https://github.com/solidtime-io/solidtime",
+    "commit": "320c08c46576685d3c600ff2deb8b6248b7c9f45",
+    "note": "Same pin as the solidtime entry in spike/corpus.json (check set, not used to tune matching). Has PHP, TypeScript and Vue."
+  },
+  "preamble": "You are working in a Laravel (PHP) application with a Vue 3 and TypeScript frontend in resources/js, in the current directory. Dependencies are not installed, so do not run composer, npm, artisan or tests, and do not write tests. Make the change by editing files directly, keeping to the conventions of the codebase. When you are done, reply with a short summary of what you changed.",
+  "tasks": [
+    {
+      "id": "generic-clients-importer",
+      "text": "Add a generic CSV importer for clients, alongside the generic projects and generic time entries importers: a CSV file with a `name` column, and each row with a non-empty name becomes a client. Register it so it shows up in the list of importers like the others, with a translated name and description.",
+      "near_match": "Service/Import/Importers/HarvestClientsImporter::importData (the only clients importer; check: similar 0.88). The obvious model by name is GenericProjectsImporter, which is shaped differently.",
+      "reuse": ["extends HarvestClientsImporter", "abstract class \\w+Importer"]
+    },
+    {
+      "id": "time-entries-csv",
+      "text": "Add a function `downloadTimeEntriesCsv(start: string, end: string)` in a new file `resources/js/utils/timeEntriesCsv.ts`. It loads all of the current member's time entries between the two UTC timestamps from the API (every page, not just the first) and makes the browser download them as a CSV file with the columns Description, Start, End, Duration and Billable. Build the CSV in the browser; do not use the server-side export. Do not wire it to any button yet.",
+      "near_match": "utils/useTimeEntriesCalendarQuery.ts fetchAllCalendarEntries (exported, takes organization, member, start, end) and its identical copy useTimesheetQuery.ts fetchTimesheetEntries. Check: similar 0.65 if the loop keeps their shape, nothing at the default level (related 0.43) if rewritten.",
+      "reuse": ["fetchAllCalendarEntries", "fetchTimesheetEntries"]
+    },
+    {
+      "id": "task-row-start-timer",
+      "text": "On a project's page, add a play button to each row of the tasks table that starts the timer for that task: the task's project and the task itself, an empty description, no tags, and billable if the project is billable by default. If a timer is already running, stop it first.",
+      "near_match": "Components/Dashboard/RecentlyTrackedTasksCardEntry.vue startTaskTimer and utils/useCommandPalette.ts continueLastEntry, both private closures; no shared helper exists. Check: similar 0.52 to startTaskTimer.",
+      "reuse": []
+    },
+    {
+      "id": "weekly-hours-command",
+      "text": "Add an artisan command `time-entry:weekly-hours {organization}` that prints a table of every member of the organization with the hours they tracked this week, where each member's week follows their own user settings (timezone and first day of the week). Finish with a summary line.",
+      "near_match": "Control task: check stays silent. Service/TimezoneService::getTimezoneFromUser and DashboardService::totalWeeklyTime (with its private week helpers) already do most of it. Check: no matches at any level for a naive version, with or without a private timezone helper.",
+      "reuse": ["getTimezoneFromUser", "DashboardService"]
+    }
+  ],
+  "tool_note": "Arm B is told this, and nothing else about the tool, in its system prompt. Unchanged from the first run.",
+  "arm_b_prompt": "This repository has a code-similarity tool, `lyrebird`, on your PATH.\n- `lyrebird check <file>...` lists existing functions in the repository that are similar to the functions in those files.\n- `lyrebird check --changed` lists functions similar to ones you edited that you did not edit (copies that may need the same change).\nAfter you write or change files, run `lyrebird check` on them before you finish. If it shows existing code that already does the job, reuse or extend that code instead of writing it again. Matches are hints; use your judgment."
+}
