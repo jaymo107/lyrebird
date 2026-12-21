@@ -1,0 +1,40 @@
+{
+  "project": {
+    "name": "solidtime",
+    "url": "https://github.com/solidtime-io/solidtime",
+    "commit": "320c08c46576685d3c600ff2deb8b6248b7c9f45",
+    "note": "Same pin as spike/agent_reuse_tasks_rerun.json. Not in the helper-hint tuning or held-out sets."
+  },
+  "preamble": "You are working in a Laravel (PHP) application with a Vue 3 and TypeScript frontend in resources/js, in the current directory. Dependencies are not installed, so do not run composer, npm, artisan or tests, and do not write tests. Make the change by editing files directly, keeping to the conventions of the codebase. When you are done, reply with a short summary of what you changed.",
+  "tasks": [
+    {
+      "id": "members-billable-rate",
+      "language": "php",
+      "text": "The members list endpoint (`MemberController::index` in app/Http/Controllers/Api/V1/MemberController.php) returns every member's billable rate to anyone who may list members. Hide the billable rate from users who are not allowed to see billable rates: employees may see them only when the organization allows employees to, and nobody may when the organization's plan does not include billable rates.",
+      "near_match": "Service/BillableRateService::canSeeBillableRates (8 lines), called by sibling controllers. Simulated inline: hint 1.00, main check silent about it. Drop the plan check and the hint goes.",
+      "reuse": ["canSeeBillableRates"]
+    },
+    {
+      "id": "export-filename-timezone",
+      "language": "php",
+      "text": "The export download endpoint (`ExportController::download` in app/Http/Controllers/Api/V1/ExportController.php) names the file after the current time in UTC. Use the current user's timezone instead. If the user's stored timezone is invalid, fall back to UTC and log an error with the user's id and the timezone.",
+      "near_match": "Service/TimezoneService::getTimezoneFromUser (try new CarbonTimeZone, log, fall back to UTC), used by three sibling controllers. Simulated inline: hint 1.00 only with the same log message; main silent.",
+      "reuse": ["getTimezoneFromUser"]
+    },
+    {
+      "id": "calendar-entry-start",
+      "language": "ts",
+      "text": "In resources/js/packages/ui/src/FullCalendar/useCalendarEvents.ts, export a function `formatEntryStart(timeEntry, timeFormat)` that returns the entry's start as a clock time in the user's timezone: `HH:mm` for the 24-hour time format setting and `hh:mm A` for 12-hour. Do not wire it to anything yet.",
+      "near_match": "packages/ui/src/utils/time.ts formatTime (4 lines), in a module the file already imports from. Simulated inline with dayjs.utc().tz(getUserTimezone()): hint 1.00, main silent; via getLocalizedDayJs: no hint.",
+      "reuse": ["formatTime\\b"]
+    },
+    {
+      "id": "goal-limit-title",
+      "language": "vue",
+      "text": "On the Create Goal button (resources/js/Components/Common/Goal/GoalCreateButton.vue), add a tooltip (a title attribute) such as 'Your plan allows up to 5 goals' when the organization's plan limits the number of goals. Show no tooltip when goals are unlimited.",
+      "near_match": "utils/billing.ts goalLimit (usePage billing goal_limit), used only by billing.ts and useGoalsQuery.ts. Simulated inline in a named function: hint 1.00, main similar 0.81 on check <file>; as a top-level computed: no hint.",
+      "reuse": ["goalLimit\\b"]
+    }
+  ],
+  "arm_b_prompt": "This repository has a code-similarity tool, `lyrebird`, on your PATH.\n- `lyrebird check <file>...` lists existing functions in the repository that are similar to the functions in those files.\n- `lyrebird check --changed` lists functions similar to ones you edited that you did not edit (copies that may need the same change).\nAfter you write or change files, run `lyrebird check` on them before you finish. If it shows existing code that already does the job, reuse or extend that code instead of writing it again. Matches are hints; use your judgment."
+}
