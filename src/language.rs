@@ -1,4 +1,5 @@
 pub mod apart;
+mod exports;
 mod php;
 mod vue;
 
@@ -20,6 +21,8 @@ pub struct Declared {
     pub protected: bool,
     /// The property this would be the getter or setter of, spelled as `Class::properties` are.
     pub accesses: Option<String>,
+    /// A TypeScript or JavaScript `export`, which other files import.
+    pub exported: bool,
 }
 
 #[derive(Default)]
@@ -71,6 +74,8 @@ pub struct Declarations {
     pub loaded: Vec<String>,
     /// Word fragments a script joins to a computed part, such as `icon` in `'icon-' + name`.
     pub built: Vec<String>,
+    /// Every module a script imports, re-exports, requires or `import()`s, as written.
+    pub sources: Vec<String>,
 }
 
 pub fn is_library(repository: &Path) -> bool {
@@ -78,6 +83,8 @@ pub fn is_library(repository: &Path) -> bool {
         .is_ok_and(|manifest| php::unused::is_library(&manifest))
 }
 
+/// Whether a `package.json` is for a package others install, so they may import what it exports.
+pub use exports::{WHOLE, is_published};
 pub use php::unused::{may_be_called_from_outside, named_in_config};
 pub use php::vendor::{Vendor, folder as composer_folder, is_vendor_dir, outline, stem};
 

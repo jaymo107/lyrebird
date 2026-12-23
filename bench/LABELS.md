@@ -12,6 +12,7 @@ A second model, shown the rule but not the labels, checks a random sample of eac
 | 29 groups that entered a top 10 when some code was kept apart | Claude Sonnet 5.5 | Claude Opus 5.5 | 8 at random | 1 |
 | 5 groups and 3 `(unused)` marks that entered when identical short functions were found | Claude Sonnet 5.5 | Claude Opus 5.5 | the 5 groups | 0; one mark corrected by checking the code |
 | 1 group and 27 `(unused)` marks inside Vue components that entered when unused components were listed | Claude Sonnet 5.5 | Claude Opus 5.5 | the group and the 1 mark the first judge doubted | 0 |
+| 9 `(unused)` marks on TypeScript exports (8 in solidtime's e2e helpers, 1 in uptime-kita) that entered when exports were listed | Claude Sonnet 5.5, each checked with `git grep -w` | none yet | none | n/a |
 
 A person then ruled on those 11. A blind second opinion from Claude Opus 5.5, given their principles and not their answers, agreed on 8 of the 10 they had decided, and its answer was taken on those they differed on or left open. The final answers match the first judge on 6 of 11 and the second on 5, so the rule below was rewritten. The first judge's `act` was wrong on 5 of 10; **labels made under the old rule, which is all the others but the last row's, are not yet reliable.**
 

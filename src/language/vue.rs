@@ -1,4 +1,4 @@
-use super::{Declarations, DeclaredClass, Import, Language, Reads, typescript};
+use super::{Declarations, DeclaredClass, Import, Language, Reads, exports, typescript};
 use crate::unit::words;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -453,9 +453,13 @@ const MOST_INTERPOLATED: usize = 200;
 
 /// What `unused` needs from a script or a component: the component itself, the folders files
 /// are loaded from without being named, and the words names are built from.
-pub fn declarations(path: &str, _root: Node, source: &[u8]) -> Declarations {
+pub fn declarations(path: &str, root: Node, source: &[u8]) -> Declarations {
     let text = String::from_utf8_lossy(source);
     let mut found = Declarations::default();
+    if !path.ends_with(".vue") && !path.ends_with(".d.ts") {
+        found.functions = exports::exported(root, source);
+    }
+    found.sources = exports::sources(root, source);
     let name = component_name(path);
     // `[slug].vue` is a route parameter, which the router fills in and nothing names.
     if path.ends_with(".vue") && !name.contains('[') {

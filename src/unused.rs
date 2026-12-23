@@ -5,7 +5,7 @@ use crate::{changed::git, discover, in_parallel, on_threads, read, report, unit}
 use ignore::WalkBuilder;
 use serde::Serialize;
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// How much of a file Git reads to decide it is binary.
@@ -57,6 +57,8 @@ struct Declaring {
     endings: HashSet<String>,
     /// Files already parsed, by their path from the repository, with comments blanked for counting.
     blanked: HashMap<String, Vec<u8>>,
+    /// Each module a script imports, with the file that does.
+    sources: Vec<(String, String)>,
 }
 
 fn repository(root: &Path) -> Result<PathBuf, String> {
@@ -116,6 +118,9 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
                     .any(|above| above.attributed)
         })
         .collect();
+    let (reached, whole) = imported_modules(&declaring.sources);
+    let mut packages = Packages::new(&top);
+    let mut quiet = BTreeSet::new();
     let mut items: Vec<Unused> = declaring
         .candidates
         .iter()
@@ -138,8 +143,32 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
                 )
             })
         })
+        .filter(|candidate| {
+            if !candidate.function.exported {
+                return true;
+            }
+            let imported = reached.has(&candidate.repo_path) && !whole.has(&candidate.repo_path);
+            match (imported, packages.published(&candidate.repo_path)) {
+                (false, _) => false,
+                (true, None) => true,
+                (true, Some(folder)) => {
+                    quiet.insert(folder);
+                    false
+                }
+            }
+        })
         .map(|candidate| item(candidate, &declaring.classes))
         .collect();
+    if !quiet.is_empty() {
+        let packages = match quiet.len() {
+            1 => "package".to_string(),
+            _ => "packages".to_string(),
+        };
+        eprintln!(
+            "warning: TypeScript and JavaScript exports left out in {} published {packages}: their package.json says what others import (exports, module, types or main), so code outside this repository may use them",
+            quiet.len()
+        );
+    }
     let (imported, components) = imported_components(&declaring);
     let trusted = imported * 4 >= components * 3;
     let unnamed = dead
@@ -291,7 +320,107 @@ fn under_any(path: &str, folders: &HashSet<String>) -> bool {
         .any(|folder| own.contains(&format!("/{folder}/")))
 }
 
+/// The modules scripts import, as the files they reach and the files they read as a whole.
+fn imported_modules(sources: &[(String, String)]) -> (Modules, Modules) {
+    let (mut reached, mut whole) = (Modules::default(), Modules::default());
+    for (importer, specifier) in sources {
+        match specifier.strip_prefix(language::WHOLE) {
+            Some(specifier) => whole.add(importer, specifier),
+            None => reached.add(importer, specifier),
+        }
+    }
+    (reached, whole)
+}
+
+/// Files that scripts import, as paths from the repository without their extension.
+#[derive(Default)]
+struct Modules {
+    /// Written as a path from the importing file.
+    exact: HashSet<String>,
+    /// Written from an alias or a package, which may stand for any folder: only its end is known.
+    tails: HashSet<String>,
+}
+
+impl Modules {
+    fn add(&mut self, importer: &str, specifier: &str) {
+        let specifier = without_script_extension(specifier);
+        if specifier.starts_with('.') {
+            let folder = importer.rsplit_once('/').map_or("", |split| split.0);
+            self.exact.extend(joined(folder, specifier));
+        } else if let Some((_, tail)) = specifier.split_once('/') {
+            self.tails.insert(tail.trim_end_matches('/').to_string());
+        }
+    }
+
+    fn has(&self, path: &str) -> bool {
+        let stem = without_script_extension(path);
+        let folder = stem.strip_suffix("/index");
+        [Some(stem), folder].into_iter().flatten().any(|form| {
+            let ends =
+                std::iter::once(form).chain(form.match_indices('/').map(|(at, _)| &form[at + 1..]));
+            self.exact.contains(form) || { ends }.any(|end| self.tails.contains(end))
+        })
+    }
+}
+
+fn without_script_extension(path: &str) -> &str {
+    match path.rsplit_once('.') {
+        Some((stem, "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs")) => stem,
+        _ => path,
+    }
+}
+
+/// `specifier`, a relative path, from `folder`.
+fn joined(folder: &str, specifier: &str) -> Option<String> {
+    let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    for part in specifier.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// Whether the nearest `package.json` above a file is for a package others install.
+struct Packages<'a> {
+    top: &'a Path,
+    /// Each folder, and the folder of the published package it is in.
+    folders: HashMap<String, Option<String>>,
+}
+
+impl<'a> Packages<'a> {
+    fn new(top: &'a Path) -> Self {
+        Packages {
+            top,
+            folders: HashMap::new(),
+        }
+    }
+
+    fn published(&mut self, repo_path: &str) -> Option<String> {
+        let folder = repo_path.rsplit_once('/').map_or("", |split| split.0);
+        self.published_at(folder)
+    }
+
+    fn published_at(&mut self, folder: &str) -> Option<String> {
+        if let Some(known) = self.folders.get(folder) {
+            return known.clone();
+        }
+        let found = match std::fs::read(self.top.join(folder).join("package.json")) {
+            Ok(manifest) => language::is_published(&manifest).then(|| folder.to_string()),
+            Err(_) if folder.is_empty() => None,
+            Err(_) => self.published_at(folder.rsplit_once('/').map_or("", |split| split.0)),
+        };
+        self.folders.insert(folder.to_string(), found.clone());
+        found
+    }
+}
+
 fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
+    let generated = language::apart::generator_folder(top);
     let paths = discover(root, languages);
     let relative = |path: &Path, base: &Path| {
         path.strip_prefix(base)
@@ -304,16 +433,23 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
             language::for_path(languages, path).find(|language| language.declarations.is_some())?;
         let repo_path = relative(path, top);
         let mut source = read(path);
+        // Before `declarations_and_blank` removes the comment a header is.
+        let apart =
+            language::apart::reason(top, &top.join(&repo_path), &source, generated.as_deref())
+                .is_some();
         // Only where this is all `count` would do to the file itself. An empty one may be
         // unreadable, which `count` should report as well.
         let countable = language::for_path(languages, path).count() == 1
             && !source.is_empty()
             && !binary(&source)
             && parsed_for_comments(language, &source);
-        let declared = match countable {
+        let mut declared = match countable {
             true => unit::declarations_and_blank(language, &repo_path, &mut source)?,
             false => unit::declarations(language, &repo_path, &source)?,
         };
+        if apart {
+            declared.functions.retain(|function| !function.exported);
+        }
         let blanked = countable.then_some(source);
         Some((relative(path, root), repo_path, declared, blanked))
     });
@@ -327,6 +463,12 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
                 .classes
                 .iter()
                 .map(|_| (path.clone(), repo_path.clone())),
+        );
+        all.sources.extend(
+            declared
+                .sources
+                .into_iter()
+                .map(|specifier| (repo_path.clone(), specifier)),
         );
         all.classes.extend(declared.classes);
         all.searched.extend(declared.searched);
