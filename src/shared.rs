@@ -34,7 +34,7 @@ fn runs(copies: &[&[Statement]]) -> Vec<(Vec<usize>, usize)> {
     let mut places = vec![Vec::new(); first.len()];
     for copy in copies {
         for (at, other) in align(first.len(), copy.len(), |at, other| {
-            first[at].shape == copy[other].shape
+            first[at].loose == copy[other].loose
         }) {
             places[at].push(other);
         }
@@ -70,17 +70,31 @@ fn saving(
             }
         })
         .collect();
-    let lengths: Vec<usize> = parts.iter().map(|part| part.end - part.start + 1).collect();
+    let mut lengths: Vec<usize> = parts.iter().map(|part| part.end - part.start + 1).collect();
+    let lined_up = run
+        .iter()
+        .any(|copy| copy.iter().zip(run[0]).any(|(a, b)| a.shape != b.shape));
+    let mut passed = 0;
+    if lined_up {
+        let (values, kept) = sources.lined_up(&parts);
+        passed = values;
+        for (length, kept) in lengths.iter_mut().zip(kept) {
+            *length = length.saturating_sub(kept);
+        }
+    }
     let saved = saved_lines(&lengths, 1.0, new_function_lines(run[0], parts.len()));
     if saved == 0 {
         return None;
     }
-    let passed: HashSet<Vec<String>> = sources.differing(&parts, false).into_iter().collect();
+    if !lined_up {
+        let values: HashSet<Vec<String>> = sources.differing(&parts, false).into_iter().collect();
+        passed = values.len();
+    }
     let handed_back = functions
         .iter()
         .zip(&parts)
         .any(|(function, part)| sources.handed_back(function, part) > MOST_HANDED_BACK);
-    if passed.len() > MOST_PASSED || handed_back {
+    if passed > MOST_PASSED || handed_back {
         return None;
     }
     Some((parts[0].clone(), saved))

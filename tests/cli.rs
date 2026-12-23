@@ -4837,6 +4837,104 @@ fn a_merge_counts_only_the_lines_the_copies_share() {
     );
 }
 
+fn command_copy(items: &str, fallback: &str, ending: &str) -> String {
+    format!(
+        "{HEAD}        if ($repo->dev) {{
+            $command = [$this->binary(), $tool, {items}];
+        }}
+        $result = array_merge($command ?? [{fallback}], $id);
+{ending}"
+    )
+}
+
+#[test]
+fn an_extra_literal_list_item_is_passed_in_and_not_counted() {
+    let bodies = [
+        command_copy("'add'", "'tool', 'add'", "        return $result;\n"),
+        command_copy(
+            "'remove', '--dev'",
+            "'tool', 'remove', '--dev'",
+            "        return count($result);\n",
+        ),
+        command_copy("'add', '--dev'", "'tool', 'add'", "        return null;\n"),
+    ];
+    let (group, _) = methods_group("list-items", &bodies);
+    // 12 shared lines in 3 copies: 36 - (12 for the new function, 4 around it, 3 calls); 3 values passed.
+    assert_eq!(group["removable"], 17, "{group}");
+    assert_eq!(group["differs"], "same lines 7-18 of the first copy");
+}
+
+#[test]
+fn an_extra_literal_rule_line_stays_with_the_caller() {
+    let rules = |extra: &str, ending: &str| {
+        format!(
+            "{HEAD}        $rules = [
+            'name' => 'required|string',
+{extra}            'email' => 'required|email',
+        ];
+        $repo->validate($rules, $id);
+{ending}"
+        )
+    };
+    let bodies = [
+        rules("", "        $repo->done($id);\n"),
+        rules(
+            "            'phone' => 'nullable|string',\n",
+            "        echo $id;\n",
+        ),
+    ];
+    let (group, _) = methods_group("rule-lines", &bodies);
+    // 13 lines each once the extra rule is left out: 26 - (13 + 6).
+    assert_eq!(group["removable"], 7, "{group}");
+    assert_eq!(group["differs"], "same lines 7-19 of the first copy");
+}
+
+#[test]
+fn a_difference_that_is_not_a_literal_list_item_keeps_the_statement_out_of_the_run() {
+    let cases = [
+        (
+            "extra-argument",
+            "        $mailer->warn($order, $id);\n",
+            "        $mailer->warn($order, $id, 'late');\n",
+            "16-27",
+            8,
+        ),
+        (
+            "variable-item",
+            "        $mailer->warn([$order]);\n",
+            "        $mailer->warn([$order, $id]);\n",
+            "16-27",
+            8,
+        ),
+        (
+            "longer-loop-body",
+            "        foreach ($order->lines() as $line) {\n            $line->save();\n        }\n",
+            "        foreach ($order->lines() as $line) {\n            $line->save();\n            $line->touch();\n        }\n",
+            "18-29",
+            8,
+        ),
+        ("extra-block", "", MIDDLE, "15-26", 8),
+        (
+            "too-many-values",
+            "        $repo->set(['p' => $id], 'a', $id, 'b', $id, 'c', $id, 'd', $id);\n",
+            "        $repo->set(['p' => $id, 'q' => 1], 'w', $id, 'x', $id, 'y', $id, 'z', $id);\n",
+            "",
+            0,
+        ),
+    ];
+    for (name, first, second, tail, removable) in cases {
+        let bodies = [[HEAD, first, TAIL].concat(), [HEAD, second, TAIL].concat()];
+        let (group, _) = methods_group(name, &bodies);
+        assert_eq!(group["removable"], removable, "{name}: {group}");
+        if removable == 0 {
+            assert_eq!(group["differs"], "structure differs", "{name}: {group}");
+            continue;
+        }
+        let expected = format!("same lines 7-14, {tail} of the first copy");
+        assert_eq!(group["differs"], expected, "{name}: {group}");
+    }
+}
+
 #[test]
 fn an_addition_at_the_end_leaves_one_shared_run() {
     let tail = TAIL.replace("        return $order->total;\n", "");

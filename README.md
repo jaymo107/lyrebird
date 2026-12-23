@@ -57,7 +57,7 @@ Some code is alike and should still stay apart. Such a group is only counted too
 
 `components.json` is looked for in the folder you scan, then at the root of its Git repository.
 
-Where functions differ in structure, only the statements every copy shares are counted, and the header names them: `same lines 7-14, 15-26 of the first copy`. A run of them does not count if it would need more than three values passed in or would have to hand back more than one variable, so nothing counted needs a flag or a branch. When no run counts, the header says `structure differs`.
+Where functions differ in structure, only the statements every copy shares are counted, and the header names them: `same lines 7-14, 15-26 of the first copy`. Statements are lined up by shape with the literal items of lists ignored, so an extra literal item (a command argument, a validation rule) is passed in by the caller and its lines are not counted. A run of them does not count if it would need more than three values passed in or would have to hand back more than one variable, so nothing counted needs a flag or a branch. When no run counts, the header says `structure differs`.
 
 PHP methods that are identical in several classes are priced as one trait that each of those classes uses, and methods held by the same classes go into the same trait. As with templates, a trait that would save fewer than five lines counts as saving nothing:
 
