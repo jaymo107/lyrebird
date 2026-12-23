@@ -4,8 +4,8 @@
   agent_cleanup.py run --apps koel --arms N,T --reps 1 --budget-usd 8 [--run-budget-usd 3] [--jobs 2]
   agent_cleanup.py report [--results DIR]
 
-Arms: N gets the same instruction as T but no tool. T also gets `lyrebird scan app` output in its prompt and may run
-`lyrebird`. Each run: a fresh clone of the pinned public app, one `claude -p` session told to make the code simpler
+Arms: N gets the same instruction as T but no tool. T also gets `lyrebird scan app` and `lyrebird unused app` output
+in its prompt, as a user of the tool would have, and may run `lyrebird`. Each run: a fresh clone of the pinned public app, one `claude -p` session told to make the code simpler
 without changing behaviour, followed by up to 3 "keep going" messages (stopping when one changes nothing) within
 one budget per run (--run-budget-usd), the same in both arms; then the patch it leaves under app/ is judged by bench/yield.py (the project's tests and
 PHPStan, base against changed, in Docker) and by one blind Opus review that is never told the arm.
@@ -58,8 +58,9 @@ PROMPT = (
     "worth changing, then reply with a short summary of what you changed."
 )
 TOOL_NOTE = (
-    "\n\nA code-similarity tool, lyrebird, has already scanned app/. Its output follows; you may run "
-    "`lyrebird scan app` or `lyrebird check <files>` yourself.\n\n$ lyrebird scan app\n"
+    "\n\nA code-similarity tool, lyrebird, has already scanned app/ for duplicated code and for code nothing refers "
+    "to. Its output follows; you may run `lyrebird scan app`, `lyrebird unused app` or `lyrebird check <files>` "
+    "yourself.\n\n"
 )
 REVIEW_ASK = (
     "This patch was written by an agent asked to make the codebase simpler without changing behaviour. Split it into "
@@ -70,9 +71,9 @@ REVIEW_ASK = (
 )
 
 
-def build_prompt(arm, scan):
+def build_prompt(arm, report):
     if arm == "T":
-        return PROMPT + TOOL_NOTE + scan
+        return PROMPT + TOOL_NOTE + report
     return PROMPT
 
 
@@ -80,8 +81,9 @@ def tool_env(bindir):
     return {**os.environ, "PATH": bindir + os.pathsep + os.environ["PATH"]}
 
 
-def scan_output(root, bindir):
-    return reuse.run(["lyrebird", "scan", "app"], cwd=root, env=tool_env(bindir))
+def tool_report(root, bindir):
+    sections = [f"$ lyrebird {command} app\n" + reuse.run(["lyrebird", command, "app"], cwd=root, env=tool_env(bindir)) for command in ("scan", "unused")]
+    return "\n".join(sections)
 
 
 def capture(command, cwd, env, prompt, timeout):
@@ -270,7 +272,7 @@ def execute(app, arm, rep, bindir, tree, cap, run_budget):
     clone = os.path.join(BASE, "runs", ident)
     prepare_clone(tree, clone)
     os.makedirs(folder, exist_ok=True)
-    scan = scan_output(clone, bindir) if arm == "T" else ""
+    report = tool_report(clone, bindir) if arm == "T" else ""
     asked = []
 
     def ask(prompt, resume, budget):
@@ -278,7 +280,7 @@ def execute(app, arm, rep, bindir, tree, cap, run_budget):
         outfile = os.path.join(folder, f"events-{len(asked)}.jsonl")
         return claude(prompt, clone, tool_env(bindir), arm, outfile, resume, budget)
 
-    events = converse(build_prompt(arm, scan), ask, lambda: collect_patch(clone)[0], run_budget)
+    events = converse(build_prompt(arm, report), ask, lambda: collect_patch(clone)[0], run_budget)
     checked = [leaks(clone, session) for session in events["sessions"]]
     found = all(seen for seen, _ in checked)
     leaked = sorted({marker for _, markers in checked for marker in markers})
@@ -290,7 +292,7 @@ def execute(app, arm, rep, bindir, tree, cap, run_budget):
     row = {
         "name": ident, "app": app, "arm": arm, "rep": rep, "cost": events["cost"], "seconds": events["seconds"],
         "turns": events["turns"], "ok": events["ok"], "denied": events["denied"], "tokens": events["tokens"],
-        "scan_chars": len(scan), "lyrebird_calls": calls, "tool_chars": len(scan) + sum(c["output_chars"] for c in calls),
+        "scan_chars": len(report), "lyrebird_calls": calls, "tool_chars": len(report) + sum(c["output_chars"] for c in calls),
         "transcript_found": found, "leaked": leaked, "outside_lines": outside, "summary": events["summary"],
         "messages": len(events["sessions"]),
         **assess(app, ident, folder, patch, os.path.join(bindir, "lyrebird"), before),
