@@ -171,6 +171,64 @@ impl<'a> Files<'a> {
             .collect()
     }
 
+    /// For copies whose statements differ in literal list items: how many different values would be
+    /// passed in, and for each copy how many lines hold only things the caller keeps.
+    pub fn lined_up(&mut self, members: &[Member]) -> (usize, Vec<usize>) {
+        self.load(members, false);
+        let copies: Vec<&[Leaf]> = members
+            .iter()
+            .map(|member| self.leaves(member, false))
+            .collect();
+        let first = copies[0];
+        let mut matched: Vec<Vec<bool>> =
+            copies.iter().map(|copy| vec![false; copy.len()]).collect();
+        matched[0] = vec![true; first.len()];
+        let mut passed: HashSet<(String, String)> = HashSet::new();
+        for (at, copy) in copies.iter().enumerate().skip(1) {
+            let pairs = align(first.len(), copy.len(), |a, b| {
+                first[a].text == copy[b].text
+            });
+            let mut from = (0, 0);
+            let mut first_matched = vec![false; first.len()];
+            for &(a, b) in pairs.iter().chain([&(first.len(), copy.len())]) {
+                if a > from.0 || b > from.1 {
+                    passed.insert((joined(&first[from.0..a]), joined(&copy[from.1..b])));
+                }
+                from = (a + 1, b + 1);
+                if b < copy.len() {
+                    matched[at][b] = true;
+                    first_matched[a] = true;
+                }
+            }
+            for (kept, now) in matched[0].iter_mut().zip(first_matched) {
+                *kept &= now;
+            }
+        }
+        let only = members
+            .iter()
+            .zip(copies.iter().zip(&matched))
+            .map(|(member, (copy, matched))| {
+                let source = &self.files[0][&member.path].source;
+                let (mut kept, mut loose) = (HashSet::new(), HashSet::new());
+                let (mut line, mut read) = (0, 0);
+                for (leaf, matched) in copy.iter().zip(matched) {
+                    line += source[read..leaf.start]
+                        .iter()
+                        .filter(|&&b| b == b'\n')
+                        .count();
+                    read = leaf.start;
+                    if *matched {
+                        kept.insert(line);
+                    } else {
+                        loose.insert(line);
+                    }
+                }
+                loose.difference(&kept).count()
+            })
+            .collect();
+        (passed.len(), only)
+    }
+
     pub fn worth_merging(&mut self, member: &Member, matches: &[(Member, Match)]) -> bool {
         let lines = |member: &Member| member.end - member.start + 1;
         let mut group = Group {
@@ -317,6 +375,11 @@ fn pairs_in_order(copies: &[Vec<Part>]) -> Vec<Vec<(usize, usize)>> {
         .iter()
         .map(|copy| align_names(&copies[0], copy))
         .collect()
+}
+
+fn joined(leaves: &[Leaf]) -> String {
+    let texts: Vec<&str> = leaves.iter().map(|leaf| leaf.text.as_str()).collect();
+    texts.join(" ")
 }
 
 /// The longest run of tag and attribute names two copies share in order, as pairs of positions.

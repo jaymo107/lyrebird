@@ -32,6 +32,8 @@ pub struct Statement {
     /// For a call given no variables, or a re-export, a hash of what it says.
     pub declares: Option<u64>,
     pub shape: u64,
+    /// `shape` with the literal items of lists left out.
+    pub loose: u64,
     pub names: u64,
 }
 
@@ -81,6 +83,8 @@ impl Parsed {
 #[derive(Default)]
 struct Tokens {
     shape: Vec<u64>,
+    loose: Vec<u64>,
+    quiet: usize,
     names: Vec<u64>,
     values: u64,
     returns: bool,
@@ -317,6 +321,7 @@ fn block(
                 returns: returns(language, statement, tokens.returns),
                 only_uses_component: only_uses_component(language, statement, source),
                 declares: declares(language, statement, source),
+                loose: fold(0, tokens.loose),
                 shape: fold(0, tokens.shape),
                 names: fold(0, tokens.names),
             }
@@ -419,6 +424,24 @@ pub fn words(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+impl Tokens {
+    fn push_shape(&mut self, token: u64) {
+        self.shape.push(token);
+        if self.quiet == 0 {
+            self.loose.push(token);
+        }
+    }
+}
+
+fn only_literals(language: &Language, node: Node) -> bool {
+    if language.literals.contains(&node.kind()) {
+        return true;
+    }
+    let mut cursor = node.walk();
+    let mut children = node.named_children(&mut cursor).peekable();
+    children.peek().is_some() && children.all(|child| only_literals(language, child))
+}
+
 fn is_operator(kind: &str) -> bool {
     kind.chars().all(|c| "+-*/%=<>!&|^~?.:@".contains(c))
 }
@@ -461,7 +484,7 @@ fn walk(
     }
     if !node.is_named() {
         if is_operator(kind) {
-            out.shape.push(hash(language, kind));
+            out.push_shape(hash(language, kind));
             out.names.push(hash(language, kind));
         }
         return;
@@ -478,7 +501,7 @@ fn walk(
         } else {
             hash(language, &text(node, source))
         };
-        out.shape.push(if language.fixed.contains(&kind) {
+        out.push_shape(if language.fixed.contains(&kind) {
             kept
         } else {
             blanked
@@ -489,12 +512,16 @@ fn walk(
         }
         return;
     }
-    out.shape.push(hash(language, kind));
+    out.push_shape(hash(language, kind));
     out.names.push(hash(language, kind));
     let returned = out.returns || language.returns.contains(&kind);
+    let in_list = language.lists.contains(&kind);
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
+        let quiet = usize::from(in_list && child.is_named() && only_literals(language, child));
+        out.quiet += quiet;
         walk(language, child, Some(node), source, skip, out);
+        out.quiet -= quiet;
     }
     let own_returns = language.functions.contains(&kind) || language.closures.contains(&kind);
     out.returns = returned || (out.returns && !own_returns);

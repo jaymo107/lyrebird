@@ -34,7 +34,7 @@ fn runs(copies: &[&[Statement]]) -> Vec<(Vec<usize>, usize)> {
     let mut places = vec![Vec::new(); first.len()];
     for copy in copies {
         for (at, other) in align(first.len(), copy.len(), |at, other| {
-            first[at].shape == copy[other].shape
+            first[at].loose == copy[other].loose
         }) {
             places[at].push(other);
         }
@@ -47,6 +47,19 @@ fn runs(copies: &[&[Statement]]) -> Vec<(Vec<usize>, usize)> {
     shared
         .chunk_by(|a, b| a.0 + 1 == b.0 && a.1.iter().zip(b.1).all(|(a, b)| a + 1 == *b))
         .map(|run| (run[0].1.clone(), run.len()))
+        .collect()
+}
+
+/// The pieces of a run between the statements that line up only with their list items left out,
+/// each as where it starts and how many statements it has. Empty when every statement is the same.
+fn strict_runs(run: &[&[Statement]]) -> Vec<(usize, usize)> {
+    let same = |at: usize| run.iter().all(|copy| copy[at].shape == run[0][at].shape);
+    if (0..run[0].len()).all(same) {
+        return Vec::new();
+    }
+    let kept: Vec<usize> = (0..run[0].len()).filter(|&at| same(at)).collect();
+    kept.chunk_by(|a, b| a + 1 == *b)
+        .map(|piece| (piece[0], piece.len()))
         .collect()
 }
 
@@ -70,17 +83,31 @@ fn saving(
             }
         })
         .collect();
-    let lengths: Vec<usize> = parts.iter().map(|part| part.end - part.start + 1).collect();
+    let mut lengths: Vec<usize> = parts.iter().map(|part| part.end - part.start + 1).collect();
+    let lined_up = run
+        .iter()
+        .any(|copy| copy.iter().zip(run[0]).any(|(a, b)| a.shape != b.shape));
+    let mut passed = 0;
+    if lined_up {
+        let (values, kept) = sources.lined_up(&parts);
+        passed = values;
+        for (length, kept) in lengths.iter_mut().zip(kept) {
+            *length = length.saturating_sub(kept);
+        }
+    }
     let saved = saved_lines(&lengths, 1.0, new_function_lines(run[0], parts.len()));
     if saved == 0 {
         return None;
     }
-    let passed: HashSet<Vec<String>> = sources.differing(&parts, false).into_iter().collect();
+    if !lined_up {
+        let values: HashSet<Vec<String>> = sources.differing(&parts, false).into_iter().collect();
+        passed = values.len();
+    }
     let handed_back = functions
         .iter()
         .zip(&parts)
         .any(|(function, part)| sources.handed_back(function, part) > MOST_HANDED_BACK);
-    if passed.len() > MOST_PASSED || handed_back {
+    if passed > MOST_PASSED || handed_back {
         return None;
     }
     Some((parts[0].clone(), saved))
@@ -111,6 +138,17 @@ pub fn price(group: &mut Group, bodies: &Bodies, sources: &mut Files) {
         if let Some((first, saved)) = saving(&group.members, &run, sources) {
             lines.push(format!("{}-{}", first.start, first.end));
             group.removable += saved;
+            continue;
+        }
+        for (start, length) in strict_runs(&run) {
+            let piece: Vec<&[Statement]> = run
+                .iter()
+                .map(|copy| &copy[start..start + length])
+                .collect();
+            if let Some((first, saved)) = saving(&group.members, &piece, sources) {
+                lines.push(format!("{}-{}", first.start, first.end));
+                group.removable += saved;
+            }
         }
     }
     if !lines.is_empty() {
