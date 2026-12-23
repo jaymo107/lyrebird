@@ -124,6 +124,7 @@ def parse_events(text, wall):
         "turns": final.get("num_turns", 0), "ok": final.get("subtype") == "success",
         "output_tokens": (final.get("usage") or {}).get("output_tokens", 0),
         "tool_calls": tools, "denied": len(final.get("permission_denials") or []), "bash": commands,
+        "denied_commands": [(d.get("tool_input") or {}).get("command") or d.get("tool_name", "?") for d in final.get("permission_denials") or []],
         "edits_after_check": edits_after,
         "lyrebird_calls": [{"command": c, "output_chars": len(o), "output": o[:4000]} for c, o in lyrebird],
         "summary": final.get("result", ""),
