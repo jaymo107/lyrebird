@@ -459,7 +459,7 @@ pub fn declarations(path: &str, _root: Node, source: &[u8]) -> Declarations {
     if path.ends_with(".vue") {
         found.classes.push(component(path, &text));
     }
-    found.searched = searched_folders(path, &text);
+    found.loaded = loaded_folders(path, &text);
     found.built = built_words(&text);
     found
 }
@@ -486,7 +486,7 @@ fn component_name(path: &str) -> String {
     }
 }
 
-fn searched_folders(path: &str, text: &str) -> Vec<String> {
+fn loaded_folders(path: &str, text: &str) -> Vec<String> {
     let mut folders = Vec::new();
     for call in GLOBS {
         for (at, _) in text.match_indices(call) {

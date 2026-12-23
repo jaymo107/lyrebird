@@ -45,6 +45,7 @@ struct Declaring {
     /// Where each class is, as a path from the folder asked about and from the repository.
     class_paths: Vec<(String, String)>,
     searched: HashSet<String>,
+    loaded: HashSet<String>,
     /// The words of `built`, as keys.
     built: HashSet<String>,
     strings: HashSet<String>,
@@ -98,7 +99,7 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
                 && mentions.get(&key(&class.name)).copied().unwrap_or(0)
                     == usize::from(!class.named_by_file)
                 && !under_any(&declaring.class_paths[at].1, &declaring.searched)
-                && !built_around(&class.name, &declaring.built)
+                && !(class.named_by_file && loaded_unnamed(&declaring, at))
                 && ancestors(class, &by_name)
                     .1
                     .iter()
@@ -235,6 +236,14 @@ fn found_by_convention<'a>(
         .collect()
 }
 
+/// A component a script may load without writing its name. Scripts load only components, so
+/// these never excuse a class.
+fn loaded_unnamed(declaring: &Declaring, at: usize) -> bool {
+    declaring.loaded.contains("")
+        || under_any(&declaring.class_paths[at].1, &declaring.loaded)
+        || built_around(&declaring.classes[at].name, &declaring.built)
+}
+
 /// A name that starts or ends with a word some file joins to a computed part: `TextFieldtype` for
 /// `` `${kind}-fieldtype` ``.
 fn built_around(name: &str, built: &HashSet<String>) -> bool {
@@ -245,9 +254,6 @@ fn built_around(name: &str, built: &HashSet<String>) -> bool {
 }
 
 fn under_any(path: &str, folders: &HashSet<String>) -> bool {
-    if folders.contains("") {
-        return true;
-    }
     let own = path.rsplit_once('/').map_or("", |split| split.0);
     let own = format!("/{}/", own.to_lowercase());
     folders
@@ -294,6 +300,7 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
         );
         all.classes.extend(declared.classes);
         all.searched.extend(declared.searched);
+        all.loaded.extend(declared.loaded);
         all.built
             .extend(declared.built.iter().map(|word| key(word)));
         all.strings.extend(declared.strings);

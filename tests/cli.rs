@@ -5932,6 +5932,17 @@ fn unused_lists_vue_components_nothing_refers_to() {
             ],
             vec!["resources/js/fields/OldCard.vue:1-7 component OldCard"],
         ),
+        (
+            "what a script loads or builds is never a class",
+            vec![
+                (
+                    "resources/js/app.ts",
+                    "import.meta.glob('@/**/*.vue')\nconst tag = `sharp-${kind}`\n",
+                ),
+                ("app/SharpOld.php", "<?php\nclass SharpOld\n{\n}\n"),
+            ],
+            vec!["app/SharpOld.php:2-4 class SharpOld"],
+        ),
     ] {
         let dir = vue_repo("unused-vue-listed", &files);
         let output = run_in(&["unused"], &dir);
