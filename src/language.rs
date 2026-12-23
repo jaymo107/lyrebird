@@ -84,7 +84,7 @@ pub fn is_library(repository: &Path) -> bool {
 }
 
 /// Whether a `package.json` is for a package others install, so they may import what it exports.
-pub use exports::{WHOLE, is_published};
+pub use exports::{FORWARD, WHOLE, is_published};
 pub use php::unused::{may_be_called_from_outside, named_in_config};
 pub use php::vendor::{Vendor, folder as composer_folder, is_vendor_dir, outline, stem};
 

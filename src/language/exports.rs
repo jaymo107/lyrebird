@@ -24,6 +24,9 @@ const PUBLISHING_FIELDS: [&str; 4] = ["exports", "module", "types", "typings"];
 /// Marks a specifier whose namespace import is read as a whole, so any of its names may be used.
 pub const WHOLE: char = '*';
 
+/// Marks an `export * from` source: whatever reads the file as a whole reads that module too.
+pub const FORWARD: char = '>';
+
 pub fn exported(root: Node, source: &[u8]) -> Vec<Declared> {
     let mut found = Vec::new();
     let mut cursor = root.walk();
@@ -96,7 +99,8 @@ fn declared_name(declaration: Node, source: &[u8]) -> Option<String> {
 }
 
 /// Every module this file imports, re-exports, requires or `import()`s, as written. A namespace
-/// import that is used other than as `name.member` is written again with `WHOLE` in front.
+/// import or loaded module that is used other than as `name.member` is written again with `WHOLE`
+/// in front, and an `export * from` with `FORWARD`.
 pub fn sources(root: Node, source: &[u8]) -> Vec<String> {
     let text = |node: Node| String::from_utf8_lossy(&source[node.byte_range()]).into_owned();
     let mut found = Vec::new();
@@ -112,10 +116,18 @@ pub fn sources(root: Node, source: &[u8]) -> Vec<String> {
         let Some(specifier) = specifier.map(|node| unquoted(&text(node))) else {
             continue;
         };
-        if node.kind() == "import_statement"
-            && namespace(node).is_some_and(|name| escapes(root, node, &text(name), source))
-        {
+        let whole = match node.kind() {
+            "import_statement" => {
+                namespace(node).is_some_and(|name| escapes(root, node, &text(name), source))
+            }
+            "call_expression" => reads_whole(node, root, source),
+            _ => false,
+        };
+        if whole {
             found.push(format!("{WHOLE}{specifier}"));
+        }
+        if node.kind() == "export_statement" && is_star(node) {
+            found.push(format!("{FORWARD}{specifier}"));
         }
         found.push(specifier);
     }
@@ -142,6 +154,37 @@ fn loaded_module<'a>(call: Node<'a>, source: &[u8]) -> Option<Node<'a>> {
     }
 }
 
+/// `export * from './x'`, but not `export * as x from './x'` or `export { a } from './x'`.
+fn is_star(export: Node) -> bool {
+    let mut cursor = export.walk();
+    export
+        .children(&mut cursor)
+        .any(|child| child.kind() == "*")
+}
+
+/// Whether what `require('x')` or `import('x')` gives is used other than to reach one member:
+/// passed on, indexed by a key, or held in a name that is. Destructuring names its members.
+fn reads_whole(call: Node, root: Node, source: &[u8]) -> bool {
+    let value = match call.parent() {
+        Some(parent) if parent.kind() == "await_expression" => parent,
+        _ => call,
+    };
+    let Some(parent) = value.parent() else {
+        return false;
+    };
+    match parent.kind() {
+        "expression_statement" | "member_expression" => false,
+        "variable_declarator" => {
+            let Some(name) = parent.child_by_field_name("name") else {
+                return false;
+            };
+            let name_text = String::from_utf8_lossy(&source[name.byte_range()]);
+            name.kind() == "identifier" && escapes(root, parent, &name_text, source)
+        }
+        _ => true,
+    }
+}
+
 /// `icons` in `import * as icons from './icons'`.
 fn namespace(import: Node) -> Option<Node> {
     let mut cursor = import.walk();
@@ -158,10 +201,10 @@ fn namespace(import: Node) -> Option<Node> {
 }
 
 /// Whether `name` is used in the file other than to reach one member, as `name.member` does.
-fn escapes(root: Node, import: Node, name: &str, source: &[u8]) -> bool {
+fn escapes(root: Node, binding: Node, name: &str, source: &[u8]) -> bool {
     let mut todo = vec![root];
     while let Some(node) = todo.pop() {
-        if node.id() == import.id() {
+        if node.id() == binding.id() {
             continue;
         }
         let mut cursor = node.walk();

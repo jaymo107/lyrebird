@@ -6354,7 +6354,7 @@ fn unused_leaves_typescript_exports_alone_when_something_may_use_them() {
         "import './registered';",
         "const legacy = require('./legacy');",
         "const lazy = import('./lazy');",
-        "console.log(usedFetcher, fromBarrel, Card, legacy, lazy, Object.values(icons));",
+        "console.log(usedFetcher, fromBarrel, Card, legacy.other, lazy.other, Object.values(icons));",
     ]);
     let card = "<template><div /></template>\n<script setup lang=\"ts\">\nimport { cardLive } from './card-helper'\nconsole.log(cardLive)\n</script>\n";
     let files = [
@@ -6432,6 +6432,59 @@ fn unused_leaves_typescript_exports_alone_when_something_may_use_them() {
             "ROUTED_DEAD"
         ]
     );
+}
+
+#[test]
+fn unused_leaves_exports_of_a_module_read_by_key_alone() {
+    let one = |name: &str| format!("export function {name}() {{}}\n");
+    let two = format!("{}{}", one("alpha"), one("beta"));
+    let cases = [
+        (
+            "namespace read by key through a barrel",
+            "import * as api from './api';\nconsole.log(api[process.argv[2]]);\n",
+            vec![("src/api/index.ts", "export * from './users';\n".to_string())],
+            vec!["deadOther"],
+        ),
+        (
+            "import() result read by key",
+            "async function run(key: string) {\n  const m = await import('./x');\n  m[key]();\n}\nrun('gamma');\n",
+            vec![],
+            vec!["deadOther"],
+        ),
+        (
+            "keys of a required module",
+            "for (const name of Object.keys(require('./x'))) console.log(name);\n",
+            vec![],
+            vec!["deadOther"],
+        ),
+        (
+            "named import leaves the others",
+            "import { alpha } from './x';\nconsole.log(alpha);\n",
+            vec![],
+            vec!["beta", "deadOther"],
+        ),
+        (
+            "member access of a require leaves the others",
+            "const m = require('./x');\nm.alpha();\n",
+            vec![],
+            vec!["beta", "deadOther"],
+        ),
+    ];
+    for (label, main, extra, expected) in cases {
+        let mut files = vec![
+            ("src/main.ts", format!("import './other';\n{main}")),
+            ("src/other.ts", one("deadOther")),
+            ("src/x.ts", two.clone()),
+            ("src/api/users.ts", one("listUsers")),
+        ];
+        files.extend(extra);
+        let dir = typescript_repo("unused-ts-by-key", &files);
+        let output = run_in(&["unused"], &dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        let mut listed = listed_unused(&output);
+        listed.sort();
+        assert_eq!(listed, expected, "{label}");
+    }
 }
 
 #[test]
