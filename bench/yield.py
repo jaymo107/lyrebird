@@ -173,6 +173,11 @@ def change_unused(binary, git_dir, tree, project):
     return f"{gone} deletions, {stayed} skipped", None
 
 
+def change_patch(binary, git_dir, tree, project):
+    git(git_dir, tree, "-C", str(tree), "apply", "--whitespace=nowarn", str(project["patch"]))
+    return "agent patch", None
+
+
 def checks(side, work, home, project):
     """One copy's tests and PHPStan, offline."""
     log = home / f"{side}-setup.log"
@@ -186,7 +191,7 @@ def checks(side, work, home, project):
 
 
 def judge(binary, project):
-    home = run.CACHE / "yield" / project["name"]
+    home = run.CACHE / "yield" / project.get("home", project["name"])
     shutil.rmtree(home, ignore_errors=True)
     home.mkdir(parents=True)
     source, base, changed, git_dir = run.checkout(project), home / "base", home / "changed", home / "changed.git"
@@ -199,7 +204,7 @@ def judge(binary, project):
         raise run.CannotRun(f"composer install left no vendor folder, see {home / 'base-install.log'}")
     # `unused` learns what the framework calls from vendor/, so the copy needs it before it is changed.
     copy_tree(base / "vendor", changed / "vendor")
-    change = {"traits": change_traits, "unused": change_unused}[project["change"]]
+    change = {"traits": change_traits, "unused": change_unused, "patch": change_patch}[project["change"]]
     words, moved = change(binary, git_dir, changed, project)
     net = net_lines(git_dir, changed)
     install(changed, home / "changed-install.log", network=False)
