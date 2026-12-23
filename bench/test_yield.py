@@ -33,6 +33,16 @@ class Folder(unittest.TestCase):
         return target
 
 
+PATCH = """diff --git a/app/gone.php b/app/gone.php
+--- a/app/gone.php
++++ b/app/gone.php
+@@ -1,3 +1,2 @@
+ one
+ two
+-three
+"""
+
+
 class Git(Folder):
     def setUp(self):
         super().setUp()
@@ -73,6 +83,14 @@ class Git(Folder):
         self.assertIn("1 skipped", done.stdout)
         self.assertIn("'/app/reached'", (self.tree / "app/Concerns/SharesGo.php").read_text())
         self.assertFalse(self.marker.exists())
+
+    def test_a_patch_is_applied_and_counted_and_one_that_does_not_apply_stops_the_run(self):
+        project = {"patch": self.write("agent.diff", PATCH)}
+        self.assertEqual(yields.change_patch("lyrebird", self.git_dir, self.tree, project), ("agent patch", None))
+        self.assertEqual(yields.net_lines(self.git_dir, self.tree), -1)
+        self.assertEqual((self.tree / "app/gone.php").read_text(), "one\ntwo\n")
+        with self.assertRaises(yields.run.CannotRun):
+            yields.change_patch("lyrebird", self.git_dir, self.tree, project)
 
 
 JUNIT = """<?xml version="1.0"?><testsuites><testsuite name="all">
