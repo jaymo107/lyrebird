@@ -377,16 +377,32 @@ def render_group(item, root):
     return lines
 
 
+def component_of(path):
+    """A Vue file's component: its name, or its folder's for `index.vue`."""
+    file = Path(path)
+    if file.stem == "index" and file.parent.name:
+        return file.parent.name
+    return file.stem
+
+
 def render_unused(item, root):
     member = item["member"]
     name = member["name"].split("::")[-1]
-    command = ["git", "-C", str(root), "grep", "--no-index", "-n", "-w", "-F", "-e", name]
+    spellings = [name]
+    intro = []
+    # Everything in a Vue file is marked because its component is, so that is what to look for.
+    if member["path"].endswith(".vue"):
+        name = component_of(member["path"])
+        spellings = [name, re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", name).lower()]
+        intro = [f"Marked because it is inside the component `{name}`: right means nothing refers to that component."]
+    patterns = [option for spelling in spellings for option in ("-e", spelling)]
+    command = ["git", "-C", str(root), "grep", "--no-index", "-n", "-w", "-F", *patterns]
     done = subprocess.run(command, capture_output=True, text=True, errors="replace")
     if done.returncode > 1:
         raise CannotRun(f"git grep {name} failed: {done.stderr.strip()}")
     hits = sorted(done.stdout.splitlines())
     written = [f"Lines naming `{name}` ({len(hits)}):", *(hit[:160] for hit in hits[:8])]
-    return [*excerpt(root, member), *written]
+    return [*intro, *excerpt(root, member), *written]
 
 
 def render_review(items, roots, rule, cap=BATCH):

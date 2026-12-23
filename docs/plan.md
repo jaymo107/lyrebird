@@ -142,7 +142,9 @@ Both wrong are yaffa's password controllers, which `Auth::routes()` from laravel
 
 The method skip for dependency subclasses still has the short-name problem.
 
-**Vue components** are listed as `component Name` when nothing writes the file's name (PascalCase or kebab-case, `index.vue` by its folder) and nothing excuses it: a folder searched by `import.meta.glob`, `require.context` or a dynamic import path, or a name built from a string (`` `${kind}-fieldtype` ``). Learned from the repository, with no list of frameworks. File-based routing without a glob (Nuxt's `pages/`) is not understood. Measured on the benchmark's Vue projects; see below.
+**Vue components** are listed as `component Name` when nothing writes the file's name (PascalCase or kebab-case, `index.vue` by its folder) and nothing excuses it: a folder searched by `import.meta.glob`, `require.context` or a dynamic import path, or a name built from a string (`` `${kind}-fieldtype` ``). Learned from the repository, with no list of frameworks. File-based routing without a glob (Nuxt's `pages/`) is not understood. The scripts' globs and built names excuse only components, never a PHP class.
+
+**First test: 70 of 70 right.** Every component listed on the 17 Vue projects of `bench/projects.tsv` (70, on 10 of them), judged by Claude Sonnet 5.5 against the whole checkout, globs and built names included, with Claude Opus 5.5 checking a random 14: no disagreement. These projects shaped the rules, so this is a tune figure, not a held-back one. Three of the 70 sit in published packages (`@solidtime/ui`, Statamic) that other repositories may import. A first build let the scripts' globs hide PHP classes (20 items on four projects); PHP output is now the same as before.
 
 ## Copied-in code
 
@@ -355,7 +357,7 @@ After that, fix what real use turns up. Exact rules in the tool's own arithmetic
 5. ~~A repeatable benchmark over pinned public projects~~ Done: `bench/run.py`, see above.
 
 Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods, functions and classes are done, and Laravel is the supported case (about 92% on apps nobody had read).
-1. Vue components.
+1. ~~Vue components.~~ First slice done (above). Next: a held-back test on Vue apps never used here, and file-based routing.
 2. TypeScript and JavaScript exports, after comparing with knip. Read `node_modules` the way `vendor/` is read.
 3. Symfony, Yii and other non-Laravel PHP, deferred because nobody here uses them. Non-Laravel apps scored 66%, short of the 90% bar. Do the fresh held-back test of the current build first, on 6 to 8 apps never used (the Twig fix has none), then in this order, each with tests and measured on the tuned and held-back sets:
    - A built name applied across packages: `Bundle` builds `FooExtension` for a class whose parent chain meets another package, so the gate must follow a package's own dependencies, not only the packages on the chain.
