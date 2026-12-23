@@ -4918,18 +4918,14 @@ fn a_difference_that_is_not_a_literal_list_item_keeps_the_statement_out_of_the_r
             "too-many-values",
             "        $repo->set(['p' => $id], 'a', $id, 'b', $id, 'c', $id, 'd', $id);\n",
             "        $repo->set(['p' => $id, 'q' => 1], 'w', $id, 'x', $id, 'y', $id, 'z', $id);\n",
-            "",
-            0,
+            "16-27",
+            8,
         ),
     ];
     for (name, first, second, tail, removable) in cases {
         let bodies = [[HEAD, first, TAIL].concat(), [HEAD, second, TAIL].concat()];
         let (group, _) = methods_group(name, &bodies);
         assert_eq!(group["removable"], removable, "{name}: {group}");
-        if removable == 0 {
-            assert_eq!(group["differs"], "structure differs", "{name}: {group}");
-            continue;
-        }
         let expected = format!("same lines 7-14, {tail} of the first copy");
         assert_eq!(group["differs"], expected, "{name}: {group}");
     }

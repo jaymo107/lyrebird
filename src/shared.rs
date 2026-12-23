@@ -50,6 +50,19 @@ fn runs(copies: &[&[Statement]]) -> Vec<(Vec<usize>, usize)> {
         .collect()
 }
 
+/// The pieces of a run between the statements that line up only with their list items left out,
+/// each as where it starts and how many statements it has. Empty when every statement is the same.
+fn strict_runs(run: &[&[Statement]]) -> Vec<(usize, usize)> {
+    let same = |at: usize| run.iter().all(|copy| copy[at].shape == run[0][at].shape);
+    if (0..run[0].len()).all(same) {
+        return Vec::new();
+    }
+    let kept: Vec<usize> = (0..run[0].len()).filter(|&at| same(at)).collect();
+    kept.chunk_by(|a, b| a + 1 == *b)
+        .map(|piece| (piece[0], piece.len()))
+        .collect()
+}
+
 /// The lines taken out by moving one run into a new function, or nothing if the copies differ in
 /// too many values or the function would have too much to hand back.
 fn saving(
@@ -125,6 +138,17 @@ pub fn price(group: &mut Group, bodies: &Bodies, sources: &mut Files) {
         if let Some((first, saved)) = saving(&group.members, &run, sources) {
             lines.push(format!("{}-{}", first.start, first.end));
             group.removable += saved;
+            continue;
+        }
+        for (start, length) in strict_runs(&run) {
+            let piece: Vec<&[Statement]> = run
+                .iter()
+                .map(|copy| &copy[start..start + length])
+                .collect();
+            if let Some((first, saved)) = saving(&group.members, &piece, sources) {
+                lines.push(format!("{}-{}", first.start, first.end));
+                group.removable += saved;
+            }
         }
     }
     if !lines.is_empty() {

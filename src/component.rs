@@ -377,12 +377,12 @@ fn pairs_in_order(copies: &[Vec<Part>]) -> Vec<Vec<(usize, usize)>> {
         .collect()
 }
 
-/// The longest run of tag and attribute names two copies share in order, as pairs of positions.
 fn joined(leaves: &[Leaf]) -> String {
     let texts: Vec<&str> = leaves.iter().map(|leaf| leaf.text.as_str()).collect();
     texts.join(" ")
 }
 
+/// The longest run of tag and attribute names two copies share in order, as pairs of positions.
 fn align_names(base: &[Part], copy: &[Part]) -> Vec<(usize, usize)> {
     align(base.len(), copy.len(), |at, other| {
         base[at].0 == copy[other].0
