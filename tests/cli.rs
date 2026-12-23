@@ -5200,6 +5200,18 @@ fn write_files(dir: &std::path::Path, files: &[(&str, String)]) {
 
 type Case = (&'static str, Vec<(String, String)>, Option<&'static str>);
 
+fn typescript_pair(header: &str) -> Vec<(String, String)> {
+    let body: String = (0..12)
+        .map(|n| format!("  const part{n} = items.filter((item) => item.kind === {n}).length;\n"))
+        .collect();
+    let file =
+        format!("{header}export function total(items: Item[]) {{\n{body}  return part0;\n}}\n");
+    vec![
+        ("src/a/total.ts".to_string(), file.clone()),
+        ("src/b/total.ts".to_string(), file),
+    ]
+}
+
 #[test]
 fn code_kept_apart_is_listed_only_with_all() {
     let steps = php_class("Users", &column_steps());
@@ -5260,6 +5272,36 @@ fn code_kept_apart_is_listed_only_with_all() {
         (
             "header-too-deep",
             panels("src", &deep.replace("<!--", "\n\n<!--")).to_vec(),
+            None,
+        ),
+        (
+            "cites-a-line",
+            typescript_pair("/**\n * @see app/Http/Controllers/UserController.php:19\n */\n"),
+            Some("generated"),
+        ),
+        (
+            "cites-a-line-bare",
+            typescript_pair("// routes/web.php:12\n"),
+            Some("generated"),
+        ),
+        (
+            "cites-in-prose",
+            typescript_pair("// the guard at routes/web.php:12 exists to avoid this\n"),
+            None,
+        ),
+        (
+            "cites-a-url",
+            typescript_pair("// @see https://example.com/app.js:80\n"),
+            None,
+        ),
+        (
+            "cites-an-address",
+            typescript_pair("// listens on 127.0.0.1:8000\n"),
+            None,
+        ),
+        (
+            "cites-too-deep",
+            typescript_pair(&format!("{}// routes/web.php:12\n", "\n".repeat(15))),
             None,
         ),
         (
