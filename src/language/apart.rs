@@ -39,9 +39,30 @@ fn has_header(source: &[u8]) -> bool {
         .take(HEADER_LINES)
         .any(|line| {
             let line = String::from_utf8_lossy(line).trim().to_lowercase();
-            COMMENT_STARTS.iter().any(|start| line.starts_with(start))
-                && MARKERS.iter().any(|marker| line.contains(marker))
+            let Some(start) = COMMENT_STARTS
+                .iter()
+                .find(|start| line.starts_with(**start))
+            else {
+                return false;
+            };
+            MARKERS.iter().any(|marker| line.contains(marker)) || cites_a_line(&line[start.len()..])
         })
+}
+
+// Generators pin a line of another file in a header; people do not, because it goes stale.
+fn cites_a_line(comment: &str) -> bool {
+    let words: Vec<&str> = comment
+        .split_whitespace()
+        .filter(|word| !word.starts_with('@') && !["*", "*/", "-->"].contains(word))
+        .collect();
+    let [citation] = words[..] else {
+        return false;
+    };
+    let Some((path, number)) = citation.rsplit_once(':') else {
+        return false;
+    };
+    let numbered = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    numbered && path.contains('/') && !path.contains("://") && Path::new(path).extension().is_some()
 }
 
 /// The folder a UI generator writes its components into, as its config and the path aliases of the
