@@ -142,6 +142,8 @@ Both wrong are yaffa's password controllers, which `Auth::routes()` from laravel
 
 The method skip for dependency subclasses still has the short-name problem.
 
+**Vue components** are listed as `component Name` when nothing writes the file's name (PascalCase or kebab-case, `index.vue` by its folder) and nothing excuses it: a folder searched by `import.meta.glob`, `require.context` or a dynamic import path, or a name built from a string (`` `${kind}-fieldtype` ``). Learned from the repository, with no list of frameworks. File-based routing without a glob (Nuxt's `pages/`) is not understood. Measured on the benchmark's Vue projects; see below.
+
 ## Copied-in code
 
 Many identical "copies" are code nobody here wrote. Measured on eight public projects (BookStack, Koel, Snipe-IT, Firefly III, Monica, Pixelfed, Laravel framework `src`, Nextcloud `apps`), reading every group in the default report. Junk was 15 of Firefly III's 21 groups (Leaflet), 1 of 1 on Nextcloud (Composer's `ClassLoader` ×34, which filled the whole budget), 1 on Pixelfed, 1 on Koel (a committed build) and none on Monica, Snipe-IT and the framework. BookStack's 5 Lexical groups are an edited fork and are left in. In `--all` there were 152 junk groups on Nextcloud (146 of them `l10n/*.js` translations), 69 on Firefly III, 39 on Pixelfed.
