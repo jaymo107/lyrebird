@@ -34,7 +34,7 @@ CODE = (".php", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".vue")
 BASH_BASE = ["php -l *", "git diff*", "git status*", "ls*"]
 RUN_TIMEOUT = 1200
 LEVELS = ("exact", "similar", "related")
-USES_TOOL = re.compile(r"(?:^|[;&|(]\s*)lyrebird\s+(?:check|scan|compare)\b")
+USES_TOOL = re.compile(r"(?:^|[;&|(]\s*)lyrebird\s+(?:check|scan|unused|compare)\b")
 
 
 def run(args, cwd=None, env=None, stdin=None, timeout=None):

@@ -3,6 +3,7 @@ Run: python3 spike/test_agent_cleanup.py"""
 
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -66,6 +67,25 @@ class Logic(unittest.TestCase):
                 for prompt, resume, budget in sent:
                     self.assertAlmostEqual(budget, 3.0 - spent)
                     spent += costs[sent.index((prompt, resume, budget))]
+
+    def test_only_the_tool_arm_is_given_scan_and_unused_output_in_that_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fake = os.path.join(folder, "lyrebird")
+            with open(fake, "w") as file:
+                file.write('#!/bin/sh\necho "output of $1"\n')
+            os.chmod(fake, 0o755)
+            report = cleanup.tool_report(folder, folder)
+        self.assertEqual(report, "$ lyrebird scan app\noutput of scan\n\n$ lyrebird unused app\noutput of unused\n")
+        tool_prompt = cleanup.build_prompt("T", report)
+        self.assertTrue(tool_prompt.startswith(cleanup.PROMPT))
+        self.assertLess(tool_prompt.index("output of scan"), tool_prompt.index("output of unused"))
+        self.assertIn("lyrebird unused app", cleanup.TOOL_NOTE)
+        self.assertEqual(cleanup.build_prompt("N", ""), cleanup.PROMPT)
+
+    def test_the_agents_own_unused_call_counts_as_tool_output(self):
+        for command, expected in [("lyrebird unused app", True), ("cd x && lyrebird unused app", True), ("grep unused app", False)]:
+            with self.subTest(command=command):
+                self.assertEqual(bool(cleanup.reuse.USES_TOOL.search(command)), expected)
 
     def test_the_bar(self):
         cases = {
