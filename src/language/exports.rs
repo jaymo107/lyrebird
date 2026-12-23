@@ -163,7 +163,8 @@ fn is_star(export: Node) -> bool {
 }
 
 /// Whether what `require('x')` or `import('x')` gives is used other than to reach one member:
-/// passed on, indexed by a key, or held in a name that is. Destructuring names its members.
+/// passed on, indexed by a key, or held in a name that is. Destructuring names its members, and
+/// `() => import('./Page')` loads a page for whatever calls it.
 fn reads_whole(call: Node, root: Node, source: &[u8]) -> bool {
     let value = match call.parent() {
         Some(parent) if parent.kind() == "await_expression" => parent,
@@ -173,7 +174,7 @@ fn reads_whole(call: Node, root: Node, source: &[u8]) -> bool {
         return false;
     };
     match parent.kind() {
-        "expression_statement" | "member_expression" => false,
+        "expression_statement" | "member_expression" | "arrow_function" => false,
         "variable_declarator" => {
             let Some(name) = parent.child_by_field_name("name") else {
                 return false;

@@ -6464,6 +6464,12 @@ fn unused_leaves_exports_of_a_module_read_by_key_alone() {
             vec!["beta", "deadOther"],
         ),
         (
+            "lazy loader leaves everything",
+            "const lazyPage = () => import('./x');\nconsole.log(lazyPage);\n",
+            vec![],
+            vec!["alpha", "beta", "deadOther"],
+        ),
+        (
             "member access of a require leaves the others",
             "const m = require('./x');\nm.alpha();\n",
             vec![],
