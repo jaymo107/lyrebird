@@ -734,5 +734,6 @@ fn declare(node: Node, inside: Option<usize>, source: &[u8], walk: &mut Walk) {
                 .map(spelling)
         }),
         name,
+        exported: false,
     });
 }
