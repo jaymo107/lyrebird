@@ -334,7 +334,8 @@
 ["pingcrm","not","functions",[["resources/js/Pages/Contacts/Index.vue","reset",3],["resources/js/Pages/Organizations/Index.vue","reset",3],["resources/js/Pages/Users/Index.vue","reset",3]],"Each copy is a three-line one-liner method, and a mixin would cost about as much as it saves."],
 ["traewelling","act","functions",[["resources/tailwind-app/pages/ActiveJourneys/ActiveJourneys.vue","callback",6],["resources/tailwind-app/pages/Leaderboard/MonthlyLeaderboard.vue","callback",6],["resources/tailwind-app/pages/Settings/Account/Account.vue","callback",6],["resources/tailwind-app/pages/Settings/Privacy/Privacy.vue","callback",6],["resources/tailwind-app/pages/Settings/Profile/Profile.vue","callback",6],["resources/tailwind-app/pages/Settings/Services/Security.vue","callback",6],["resources/tailwind-app/pages/Settings/Wellbeing/Wellbeing.vue","callback",6]],"Four copies (Privacy, Profile, Security, Wellbeing) are identical and one composable can load the settings profile and clear `loading`."],
 ["traewelling","act","statements",[["resources/tailwind-app/pages/Settings/Privacy/Privacy.vue","",12],["resources/tailwind-app/pages/Settings/Profile/Profile.vue","",12],["resources/tailwind-app/pages/Settings/Services/Security.vue","",12],["resources/tailwind-app/pages/Settings/Wellbeing/Wellbeing.vue","",12]],"Four identical `loading` and `getUserProfile` blocks can become one composable, saving about 28 lines with no flags."],
-["jetstream","not","functions",[["stubs/app/Policies/TeamPolicy.php","addTeamMember",4],["stubs/app/Policies/TeamPolicy.php","delete",4],["stubs/app/Policies/TeamPolicy.php","removeTeamMember",4],["stubs/app/Policies/TeamPolicy.php","update",4],["stubs/app/Policies/TeamPolicy.php","updateTeamMember",4]],"These are published policy stubs where each method authorizes a different action, so they share a shape but not a meaning."]
+["jetstream","not","functions",[["stubs/app/Policies/TeamPolicy.php","addTeamMember",4],["stubs/app/Policies/TeamPolicy.php","delete",4],["stubs/app/Policies/TeamPolicy.php","removeTeamMember",4],["stubs/app/Policies/TeamPolicy.php","update",4],["stubs/app/Policies/TeamPolicy.php","updateTeamMember",4]],"These are published policy stubs where each method authorizes a different action, so they share a shape but not a meaning."],
+["InvoiceShelf","act","elements",[["resources/scripts/features/company/settings/components/MailgunMailDriver.vue","<form>",135],["resources/scripts/features/company/settings/components/SesMailDriver.vue","<form>",190],["resources/scripts/features/company/settings/components/SmtpMailDriver.vue","<form>",152]],"Three mail-driver forms do the same job and repeat the driver/from fields; a field-list-driven form (or deleting the unreferenced copies) is much shorter with only config and field list differing."]
 ],"unused":[
 ["firefly-iii","app/Notifications/ReturnsSettings.php","getNtfySettings","right","Only the declaration, or a class nothing names."],
 ["firefly-iii","app/Support/Form/AccountForm.php","assetAccountList","right","Only the declaration, or a class nothing names."],
@@ -388,5 +389,32 @@
 ["mixpost","src/SocialProviders/Bluesky/Helpers.php","parseFacets","right","The only line naming parseFacets is its own declaration."],
 ["koel","app/Values/LastfmLoveTrackParameters.php","make","right","Nothing in app, tests or routes names LastfmLoveTrackParameters, so nothing calls its make."],
 ["traewelling","app/Enum/TripSource.php","identifiableById","right","The only line naming `identifiableById` is its own declaration."],
-["traewelling","app/Enum/TripSource.php","refreshable","right","The only line naming `refreshable` is its own declaration."]
+["traewelling","app/Enum/TripSource.php","refreshable","right","The only line naming `refreshable` is its own declaration."],
+["solidtime","resources/js/Components/Common/Reporting/ReportingExportButton.vue","<DropdownMenuContent>","right","No line in the repo names ReportingExportButton, so its dropdown items are dead with it."],
+["solidtime","resources/js/Components/Common/Reporting/ReportingExportButton.vue","triggerDownload","right","No line names ReportingExportButton, so triggerDownload is dead with the component."],
+["solidtime","resources/js/Components/Common/Member/MemberBillableSelect.vue","<Select>","right","No line names MemberBillableSelect, so its Select block is dead with it."],
+["solidtime","resources/js/Components/Common/Member/MemberBillableSelect.vue","getNameForKey","right","No line names MemberBillableSelect, so getNameForKey is dead with it."],
+["uptime-kita","resources/js/layouts/auth/AuthCardLayout.vue","","right","No line names AuthCardLayout; it is an unused alternative starter-kit layout."],
+["uptime-kita","resources/js/layouts/auth/AuthSplitLayout.vue","","right","No line names AuthSplitLayout; it is an unused alternative starter-kit layout."],
+["uptime-kita","resources/js/components/ShareButton.vue","copyLink","right","No line names ShareButton, so copyLink is dead with the component."],
+["uptime-kita","resources/js/components/ShareButton.vue","handleClickOutside","right","No line names ShareButton, so handleClickOutside is dead with the component."],
+["vue-starter-kit","resources/js/layouts/auth/AuthCardLayout.vue","","right","No line names AuthCardLayout; it is an unused alternative starter-kit layout."],
+["vue-starter-kit","resources/js/layouts/auth/AuthSplitLayout.vue","","right","No line names AuthSplitLayout; it is an unused alternative starter-kit layout."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/MailgunMailDriver.vue","<form>","right","No line names MailgunMailDriver, so its form is unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/SesMailDriver.vue","<form>","right","No line names SesMailDriver, so its form is unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/SmtpMailDriver.vue","<form>","right","No line names SmtpMailDriver, so its form is unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/BasicMailDriver.vue","","right","No line names BasicMailDriver, so its script is unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/BasicMailDriver.vue","<BaseInputGrid>","right","No line names BasicMailDriver, so these inputs are unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/MailgunMailDriver.vue","","right","No line names MailgunMailDriver, so its script is unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/MailgunMailDriver.vue","<BaseInputGrid>","right","No line names MailgunMailDriver, so these inputs are unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/SesMailDriver.vue","","right","No line names SesMailDriver, so its script is unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/SesMailDriver.vue","<BaseInputGrid>","right","No line names SesMailDriver, so these inputs are unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/SmtpMailDriver.vue","","right","No line names SmtpMailDriver, so its script is unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/SmtpMailDriver.vue","<BaseInputGrid>","right","No line names SmtpMailDriver, so these inputs are unreferenced."],
+["InvoiceShelf","resources/scripts/features/company/settings/components/SmtpMailDriver.vue","<BaseButton>","right","No line names SmtpMailDriver, so this button is unreferenced."],
+["larasend","resources/js/layouts/auth/AuthCardLayout.vue","","right","No line names AuthCardLayout; it is an unused alternative starter-kit layout."],
+["larasend","resources/js/layouts/auth/AuthSplitLayout.vue","","right","No line names AuthSplitLayout; it is an unused alternative starter-kit layout."],
+["monica5","resources/js/Shared/Icons/NoteIcon.vue","<template>","right","No line names NoteIcon, so the icon is unreferenced."],
+["monica5","resources/js/Shared/Icons/DoorIcon.vue","<template>","right","No line names DoorIcon, so the icon is unreferenced."],
+["monica5","resources/js/Layouts/AppLayout.vue","<div>","right","No line names AppLayout, so this layout body is unreferenced (surprising for a main layout, but the file shows zero references)."]
 ]}
