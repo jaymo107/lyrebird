@@ -416,5 +416,14 @@
 ["larasend","resources/js/layouts/auth/AuthSplitLayout.vue","","right","No line names AuthSplitLayout; it is an unused alternative starter-kit layout."],
 ["monica5","resources/js/Shared/Icons/NoteIcon.vue","<template>","right","No line names NoteIcon, so the icon is unreferenced."],
 ["monica5","resources/js/Shared/Icons/DoorIcon.vue","<template>","right","No line names DoorIcon, so the icon is unreferenced."],
-["monica5","resources/js/Layouts/AppLayout.vue","<div>","right","No line names AppLayout, so this layout body is unreferenced (surprising for a main layout, but the file shows zero references)."]
+["monica5","resources/js/Layouts/AppLayout.vue","<div>","right","No line names AppLayout, so this layout body is unreferenced (surprising for a main layout, but the file shows zero references)."],
+["solidtime","e2e/utils/api.ts","getInvitationsViaApi","right","Only its declaration names getInvitationsViaApi; no spec calls it."],
+["solidtime","e2e/utils/api.ts","getInvoiceSettingsViaApi","right","Only its declaration names getInvoiceSettingsViaApi; no spec calls it."],
+["solidtime","e2e/utils/api.ts","getInvoicesViaApi","right","Only its declaration names getInvoicesViaApi; no spec calls it."],
+["solidtime","e2e/utils/api.ts","createInvoiceViaApi","right","Only its declaration names createInvoiceViaApi; no spec calls it."],
+["solidtime","e2e/utils/api.ts","updateInvoiceSettingsViaApi","right","Only its declaration names updateInvoiceSettingsViaApi; no spec calls it."],
+["solidtime","e2e/utils/api.ts","createTimeEntryWithProjectViaApi","right","Only its declaration names createTimeEntryWithProjectViaApi; no spec calls it."],
+["solidtime","e2e/utils/api.ts","createTimeEntryWithProjectAndTaskViaApi","right","Only its declaration names createTimeEntryWithProjectAndTaskViaApi; no spec calls it."],
+["solidtime","e2e/utils/api.ts","","right","Only its declaration names deleteMemberViaApi; no spec calls it."],
+["uptime-kita","resources/js/composables/useMonitorHelpers.ts","formatChecksCount","right","Only its declaration names formatChecksCount; nothing imports it by name."]
 ]}

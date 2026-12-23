@@ -14,6 +14,11 @@ const DECLARATIONS: [&str; 8] = [
     "type_alias_declaration",
     "enum_declaration",
 ];
+const FUNCTIONS: [&str; 3] = [
+    "arrow_function",
+    "function_expression",
+    "generator_function",
+];
 const PUBLISHING_FIELDS: [&str; 4] = ["exports", "module", "types", "typings"];
 
 /// Marks a specifier whose namespace import is read as a whole, so any of its names may be used.
@@ -47,7 +52,7 @@ pub fn exported(root: Node, source: &[u8]) -> Vec<Declared> {
 }
 
 /// The declaration of `export function f() {}` and its kind, but not of `export default`, a
-/// re-export, or `export { a }`.
+/// re-export, `export { a }`, or a class with a decorator, which registers it.
 fn plain_export(statement: Node) -> Option<Node> {
     if statement.kind() != "export_statement" || statement.child_by_field_name("source").is_some() {
         return None;
@@ -57,18 +62,32 @@ fn plain_export(statement: Node) -> Option<Node> {
         .children(&mut cursor)
         .any(|child| child.kind() == "default");
     let declaration = statement.child_by_field_name("declaration")?;
-    (!is_default && DECLARATIONS.contains(&declaration.kind())).then_some(declaration)
+    let mut inner = declaration.walk();
+    let decorated = is_decorated(statement, &mut cursor) || is_decorated(declaration, &mut inner);
+    (!is_default && !decorated && DECLARATIONS.contains(&declaration.kind())).then_some(declaration)
 }
 
-/// The one name a declaration gives. `export const a = 1, b = 2` shares its lines, so it is left
-/// alone, and so is a destructuring.
+fn is_decorated<'a>(node: Node<'a>, cursor: &mut tree_sitter::TreeCursor<'a>) -> bool {
+    node.children(cursor)
+        .any(|child| child.kind() == "decorator")
+}
+
+/// The one name a declaration gives. A constant is listed only when it is a function: what else
+/// reads the module may collect a value, as an ORM does its tables. `export const a = 1, b = 2`
+/// shares its lines, so it is left alone, and so is a destructuring.
 fn declared_name(declaration: Node, source: &[u8]) -> Option<String> {
     let mut cursor = declaration.walk();
     let mut declarators = declaration
         .children(&mut cursor)
         .filter(|child| child.kind() == "variable_declarator");
     let named = match declaration.kind() {
-        "lexical_declaration" => declarators.next().filter(|_| declarators.next().is_none()),
+        "lexical_declaration" => declarators
+            .next()
+            .filter(|_| declarators.next().is_none())
+            .filter(|only| {
+                let value = only.child_by_field_name("value");
+                value.is_some_and(|value| FUNCTIONS.contains(&value.kind()))
+            }),
         _ => Some(declaration),
     };
     let name = named?.child_by_field_name("name")?;

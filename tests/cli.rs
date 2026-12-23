@@ -6283,13 +6283,12 @@ fn unused_lists_typescript_exports_nothing_imports() {
     assert_eq!(
         text(&output),
         format!(
-            "# lyrebird {} unused {}: 7 functions, ~19 lines that nothing in this repo refers to. Callers outside it are not checked.\n\
+            "# lyrebird {} unused {}: 6 functions, ~18 lines that nothing in this repo refers to. Callers outside it are not checked.\n\
              src/util.ts:5-8 shout\n\
              src/util.ts:18-21 Mode\n\
              src/util.ts:14-16 Shape\n\
              src/util.ts:23-25 Box\n\
              src/util.ts:33-35 lazyLength\n\
-             src/util.ts:10-10 LIMIT\n\
              src/util.ts:12-12 Unused\n",
             env!("CARGO_PKG_VERSION"),
             root.display()
@@ -6299,7 +6298,7 @@ fn unused_lists_typescript_exports_nothing_imports() {
 
 #[test]
 fn unused_leaves_typescript_exports_alone_when_something_may_use_them() {
-    let one = |name: &str| format!("export const {name} = 1;\n");
+    let one = |name: &str| format!("export function {name}() {{}}\n");
     let main = lines(&[
         "import { usedFetcher } from '@/lib/fetchers';",
         "import { fromBarrel } from './barrel';",
@@ -6310,6 +6309,7 @@ fn unused_leaves_typescript_exports_alone_when_something_may_use_them() {
         "import './ambient';",
         "import '@/components/ui/button';",
         "import './route';",
+        "import './registered';",
         "const legacy = require('./legacy');",
         "const lazy = import('./lazy');",
         "console.log(usedFetcher, fromBarrel, Card, legacy, lazy, Object.values(icons));",
@@ -6367,6 +6367,10 @@ fn unused_leaves_typescript_exports_alone_when_something_may_use_them() {
             "src/lib/fetchers/index.ts",
             format!("{}{}", one("usedFetcher"), one("deadFetcher")),
         ),
+        (
+            "src/registered.ts",
+            "@ExtraModel()\nexport class Decorated {}\nexport const tableRelations = relations(table, () => ({}));\nexport const LIMIT = 10;\n".to_string(),
+        ),
         ("src/legacy.ts", one("legacyDead")),
         ("src/lazy.ts", one("lazyDead")),
         ("src/icons.ts", format!("{}{}", one("iconA"), one("iconB"))),
@@ -6390,7 +6394,7 @@ fn unused_leaves_typescript_exports_alone_when_something_may_use_them() {
 
 #[test]
 fn unused_is_quiet_on_published_packages_with_one_warning() {
-    let one = |name: &str| format!("export const {name} = 1;\n");
+    let one = |name: &str| format!("export function {name}() {{}}\n");
     let published = [
         (
             "packages/ui/package.json",

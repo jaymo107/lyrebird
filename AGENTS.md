@@ -28,7 +28,7 @@ All four checks must be clean before you finish: build, test, clippy, `cargo fmt
 
 `main.rs` finds files, parses them on several threads and runs the commands. The data then flows one way:
 
-- `language.rs`: the connector. Lists which syntax nodes are functions, blocks, variables, literals and names. Everything language-specific belongs here and nowhere else. `language/vue.rs` holds the two Vue connectors, script and template, which blank out the other half so line numbers stay right. `language/php.rs` reads classes and their methods.
+- `language.rs`: the connector. Lists which syntax nodes are functions, blocks, variables, literals and names. Everything language-specific belongs here and nowhere else. `language/vue.rs` holds the two Vue connectors, script and template, which blank out the other half so line numbers stay right. `language/php.rs` reads classes and their methods. `language/exports.rs` reads what a TypeScript or JavaScript file exports and imports, and whether a `package.json` is for a published package.
 - `unit.rs`: turns source into functions and blocks of statements, each as hashed tokens in two views: shape (names blanked) and names (kept).
 - `matching.rs`: weighs shared runs of tokens by rarity, decides exact / similar / related, and groups the results. Also finds repeated runs of statements.
 - `traits.rs`: prices identical methods as one trait, when that is safe.
