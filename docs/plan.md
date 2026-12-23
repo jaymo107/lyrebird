@@ -142,6 +142,12 @@ Both wrong are yaffa's password controllers, which `Auth::routes()` from laravel
 
 The method skip for dependency subclasses still has the short-name problem.
 
+**Vue components** are listed as `component Name` when nothing writes the file's name (PascalCase or kebab-case, `index.vue` by its folder) and nothing excuses it: a folder searched by `import.meta.glob`, `require.context` or a dynamic import path, or a name built from a string (`` `${kind}-fieldtype` ``). Learned from the repository, with no list of frameworks. Where fewer than three in four components (leaving out those a glob or a built name loads) are imported by file name, something else finds them, auto-imports or routes from folders, and no component is listed. `[slug].vue` is never listed, and a name stops at its first dot (`Editor.client.vue`). The scripts' globs and built names excuse only components, never a PHP class.
+
+**First test: 70 of 70 right.** Every component listed on the 17 Vue projects of `bench/projects.tsv` (70, on 10 of them), judged by Claude Sonnet 5.5 against the whole checkout, globs and built names included, with Claude Opus 5.5 checking a random 14: no disagreement. These projects shaped the rules, so this is a tune figure, not a held-back one.
+
+**Held out, ten public projects not in the benchmark:** the first build listed 28 components on OpnForm, a Nuxt app, at least 14 of them live (routes from folders, Nuxt Content components, `.client.vue` files). With the import share rule it lists none there (155 of 284 imported by file name) and keeps rconfig's 9 and crater's 2, which read as unused. The other seven list none. The 75% line sits between OpnForm (55%) and the lowest benchmark project that lists components; it was set after seeing OpnForm, so it needs a fresh held-back test. Three of the 70 sit in published packages (`@solidtime/ui`, Statamic) that other repositories may import. A first build let the scripts' globs hide PHP classes (20 items on four projects); PHP output is now the same as before.
+
 ## Copied-in code
 
 Many identical "copies" are code nobody here wrote. Measured on eight public projects (BookStack, Koel, Snipe-IT, Firefly III, Monica, Pixelfed, Laravel framework `src`, Nextcloud `apps`), reading every group in the default report. Junk was 15 of Firefly III's 21 groups (Leaflet), 1 of 1 on Nextcloud (Composer's `ClassLoader` ×34, which filled the whole budget), 1 on Pixelfed, 1 on Koel (a committed build) and none on Monica, Snipe-IT and the framework. BookStack's 5 Lexical groups are an edited fork and are left in. In `--all` there were 152 junk groups on Nextcloud (146 of them `l10n/*.js` translations), 69 on Firefly III, 39 on Pixelfed.
@@ -357,7 +363,7 @@ After that, fix what real use turns up. Exact rules in the tool's own arithmetic
 5. ~~A repeatable benchmark over pinned public projects~~ Done: `bench/run.py`, see above.
 
 Unused code (`lyrebird unused`), one kind at a time, each measured on hand-read results before the next starts. PHP methods, functions and classes are done, and Laravel is the supported case (about 92% on apps nobody had read).
-1. Vue components.
+1. ~~Vue components.~~ First slice done (above). Next: a held-back test on Vue apps never used here, and file-based routing.
 2. TypeScript and JavaScript exports, after comparing with knip. Read `node_modules` the way `vendor/` is read.
 3. Symfony, Yii and other non-Laravel PHP, deferred because nobody here uses them. Non-Laravel apps scored 66%, short of the 90% bar. Do the fresh held-back test of the current build first, on 6 to 8 apps never used (the Twig fix has none), then in this order, each with tests and measured on the tuned and held-back sets:
    - A built name applied across packages: `Bundle` builds `FooExtension` for a class whose parent chain meets another package, so the gate must follow a package's own dependencies, not only the packages on the chain.

@@ -137,13 +137,15 @@ Util/HtmlDocument.php:149-158 HtmlDocument::getNodeInnerHtml
 Util/HtmlContentFilter.php:174-182 HtmlContentFilter::removeScriptsFromDocument
 ```
 
-It lists PHP classes, traits, interfaces, enums, methods and functions whose name is written nowhere else in the repository, longest first. A class on the list includes its methods. It reads PHP only for now, and needs Git.
+It lists PHP classes, traits, interfaces, enums, methods and functions whose name is written nowhere else in the repository, longest first. A class on the list includes its methods. It also lists Vue components, as `component Name`, and needs Git. Everything else it reads is PHP, so TypeScript and JavaScript functions are not listed yet.
+
+A Vue component counts as used when its file name (`UserCard` or `user-card`; for `index.vue`, its folder's name) is written anywhere, when its folder is searched by `import.meta.glob`, `require.context` or a dynamic import path (`` import(`./Pages/${name}.vue`) ``, `'./Pages/' + name`), or when a string builds its name (`` `${kind}-fieldtype` `` keeps `TextFieldtype.vue`). A glob through an alias such as `@/**/*.vue` keeps every component. The name stops at the first dot, so `Editor.client.vue` is `Editor`, and a route parameter such as `[slug].vue` is never listed. Components are listed only where the repository imports most of them by file name (`'./Card.vue'`): when fewer than three in four of those not loaded by a glob are, something else finds them, such as auto-imports or routes taken from folders, so none is listed and a warning says why.
 
 The check is generous on purpose. A mention in any file Git tracks or would add counts: code, tests, strings, Blade, YAML, JSON. `user-card`, `user_card` and `UserCard` are the same name, comments do not count, and the top-level `vendor/` folder and `.lyrebird-dismissed` are left out. It also leaves alone what something may call without naming it: accessors of a property, a getter a Twig template reads as a property, names a file builds from a string, classes built on anything else from a dependency, a method that shares a word with a trait its class uses which is not installed (`shouldBeSearchable` and `Searchable`), and folders such as `database/`, `config/` and `Listeners/`. For classes it also leaves alone commands, policies, tests, anything with an attribute, folders or namespaces the code searches, and families of classes that nothing names. If `vendor/` is installed, `unused` reads it, so a method the dependency declares counts as called and one it does not declare is listed; without it, a class built directly on a dependency is left alone.
 
 **It is not a list of code that is safe to delete.** Plugins, modules and other repositories may call these, and Lyrebird cannot see them. Items under `lib/public`, `modules/` and `extensions/` are marked `(may be called from outside)`, and a Composer library (`"type": "library"`, or a named package with no `type`) gets a warning. With `vendor/` installed (or the folder `composer.json` names as `vendor-dir`) it reads that to learn what the frameworks call, so there is no list to go out of date; without it, anything built directly on an outside parent is left alone. Under your own base class, such as a `BaseModel`, a public method is left alone only if the rest of its name is read through `->` or `::` somewhere (`->onSale` for `scopeOnSale`, `->payment_label` for `getPaymentLabelAttribute`), has four letters or more, and is not the name of something the repository declares. A hook that another repository calls, or a route name built at run time, can still be listed although it is called. Check before you delete.
 
-`scan` uses the same check, unless you pass `--no-unused`. When a PHP function in a group is one of these, its line ends in `(unused)` and the group gets one line, `nothing in this repo refers to 1 of 2: delete those, don't merge`, because merging code nobody calls is wasted work. Those copies count as deleted, so the group's `~N removable` is their lines plus what merging the rest would save, and the groups are ranked again. It adds nothing for items marked `(may be called from outside)` or in a library, and it is skipped outside Git and when no group holds PHP. It reads the repository a second time, while the matching runs, and parses the `vendor/` packages your classes build on, so a default `scan` takes 1.1 to 1.9 times as long as with `--no-unused` without `vendor/`, and up to about 3 times with it. Use `--no-unused` where that matters.
+`scan` uses the same check, unless you pass `--no-unused`. When a PHP function or a Vue component in a group is one of these, its line ends in `(unused)` and the group gets one line, `nothing in this repo refers to 1 of 2: delete those, don't merge`, because merging code nobody calls is wasted work. Those copies count as deleted, so the group's `~N removable` is their lines plus what merging the rest would save, and the groups are ranked again. It adds nothing for items marked `(may be called from outside)` or in a library, and it is skipped outside Git and when no group holds PHP, TypeScript, JavaScript or Vue. It reads the repository a second time, while the matching runs, and parses the `vendor/` packages your classes build on, so a default `scan` takes 1.1 to 1.9 times as long as with `--no-unused` without `vendor/`, and up to about 3 times with it. Use `--no-unused` where that matters.
 
 `--budget`, `--all` and `--json` work as for `scan`.
 
@@ -218,7 +220,7 @@ Whatever the size of the project, the default report stays under 8,000 character
 | Pixelfed | 61 | 641 | 1.2s |
 | Nextcloud server | 59 | 499 | 3.6s |
 
-On eleven Laravel apps that played no part in the rules, 61 of 65 sampled items (94%) really were not referred to. Two earlier sets of ten apps scored 88% and 83% and were then used to fix the rules; apps that other repositories plug into do worst. That figure is for methods. For classes, on eight other Laravel apps, 33 of 35 listed (94%) were not referred to, but on nine apps that are not Laravel only about 58% were, so class listing is for Laravel apps for now. With `vendor/` read at run time, seven other apps scored 66%, and apps that third parties write plugins for (Craft, Concrete, Sylius components) do worst, because their public methods look unused. See [docs/plan.md](docs/plan.md#unused-code).
+On eleven Laravel apps that played no part in the rules, 61 of 65 sampled items (94%) really were not referred to. Two earlier sets of ten apps scored 88% and 83% and were then used to fix the rules; apps that other repositories plug into do worst. That figure is for methods. For classes, on eight other Laravel apps, 33 of 35 listed (94%) were not referred to, but on nine apps that are not Laravel only about 58% were, so class listing is for Laravel apps for now. With `vendor/` read at run time, seven other apps scored 66%, and apps that third parties write plugins for (Craft, Concrete, Sylius components) do worst, because their public methods look unused. Vue components: all 70 listed on the benchmark's Vue projects were not referred to, by AI judges, on projects that shaped the rules; there is no held-back figure yet. See [docs/plan.md](docs/plan.md#unused-code).
 
 ### Missed copies
 
@@ -363,7 +365,7 @@ flowchart TD
     P --> A["Mark groups to keep apart:<br/>migrations, generated files,<br/>runs of declarations"]
     A --> D["Rank and drop repeats. Where functions differ in structure,<br/>count only the statements every copy shares"]
     D --> J["Join template and script groups<br/>from the same files, and rank again"]
-    J --> U["Mark copies nothing refers to<br/>(the unused pass, run alongside),<br/>price them as deleted and rank again"]
+    J --> U["Mark copies and components nothing refers to<br/>(the unused pass, run alongside),<br/>price them as deleted and rank again"]
     U --> I["Give each group an id from its code;<br/>hide the ids in .lyrebird-dismissed"]
     I --> O["Short text report from --from N, or --json"]
 ```
@@ -390,13 +392,14 @@ flowchart TD
     H -->|no| W["Name one or two similar functions,<br/>or none if there are more"]
 ```
 
-### `unused` (PHP)
+### `unused`
 
 ```mermaid
 flowchart TD
-    D["List the classes, functions and methods<br/>your code declares"] --> V["Read the vendor/ packages they build on,<br/>to learn what a framework calls by name"]
+    D["List the PHP classes, functions and methods<br/>and the Vue components your code declares,<br/>and the folders and name parts it loads by"] --> V["Read the vendor/ packages the PHP builds on,<br/>to learn what a framework calls by name"]
     V --> C["Count each name in every text file Git lists,<br/>comments aside"]
-    C --> W{"Written only where declared,<br/>and not called by convention?"}
+    C --> M["Leave out the components if fewer than<br/>three in four are imported by file name"]
+    M --> W{"Written only where declared<br/>(a component: not even there),<br/>and not called by convention,<br/>searched for or built from a string?"}
     W -->|yes| L["List it, saying if it may be<br/>called from outside"]
     W -->|no| K["Leave it out"]
 ```

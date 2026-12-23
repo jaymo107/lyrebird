@@ -125,6 +125,17 @@ class Review(unittest.TestCase):
         items = run.unjudged("koel", [marked, marked], self.labels)
         self.assertEqual([item["type"] for item in items], ["top", "unused"])
 
+    def test_a_mark_inside_a_vue_file_is_judged_by_its_component(self):
+        (self.root / "Old").mkdir()
+        for path in ["OldCard.vue", "Old/index.vue"]:
+            (self.root / path).write_text("<template>\n  <p>hi</p>\n</template>\n")
+        (self.root / "page.vue").write_text("<old-card />\nimport Old from './Old'\n")
+        for path, component in [("OldCard.vue", "OldCard"), ("Old/index.vue", "Old")]:
+            item = {"member": {"path": path, "name": "<p>", "start": 2, "end": 2}}
+            text = "\n".join(run.render_unused(item, self.root))
+            self.assertIn(f"inside the component `{component}`", text)
+            self.assertIn("page.vue", text)
+
     def record(self, verdicts, pending):
         return run.record(verdicts, pending, self.labels)
 

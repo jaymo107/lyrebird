@@ -5887,3 +5887,329 @@ fn identical_short_functions_are_found_in_a_large_project() {
     assert!(groups_listing(&report, &["StrictPost.php", "LoosePost.php"]).is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+const COMPONENT: &str = "<template>\n  <div class=\"card\">Card</div>\n</template>\n\n<script setup>\nconst title = 1\n</script>\n";
+
+fn vue_repo(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let files: Vec<(&str, String)> = files
+        .iter()
+        .map(|(path, contents)| (*path, contents.to_string()))
+        .collect();
+    unused_repo(name, &files)
+}
+
+/// A repository that imports its components by file name, as most Vite and Inertia apps do.
+const EXPLICITLY_IMPORTED: [(&str, &str); 7] = [
+    (
+        "resources/js/main.ts",
+        "import A from './shared/Alpha.vue'\nimport B from './shared/Bravo.vue'\nimport C from './shared/Charlie.vue'\nimport D from './shared/Delta.vue'\nimport E from './shared/Echo.vue'\nimport F from './shared/Foxtrot.vue'\n",
+    ),
+    ("resources/js/shared/Alpha.vue", COMPONENT),
+    ("resources/js/shared/Bravo.vue", COMPONENT),
+    ("resources/js/shared/Charlie.vue", COMPONENT),
+    ("resources/js/shared/Delta.vue", COMPONENT),
+    ("resources/js/shared/Echo.vue", COMPONENT),
+    ("resources/js/shared/Foxtrot.vue", COMPONENT),
+];
+
+#[test]
+fn unused_lists_no_vue_component_where_the_repo_rarely_imports_them_by_file_name() {
+    let tag = |name: &str| format!("<template>\n  <{name} />\n</template>\n");
+    let index = format!(
+        "{}{}{}",
+        tag("FormsImportPicker"),
+        tag("Alpha"),
+        tag("Bravo")
+    );
+    let files: Vec<(&str, String)> = vec![
+        ("client/pages/index.vue", index),
+        ("client/pages/templates/[slug].vue", COMPONENT.to_string()),
+        ("client/pages/about.vue", COMPONENT.to_string()),
+        ("client/components/Alpha.vue", COMPONENT.to_string()),
+        ("client/components/Bravo.vue", COMPONENT.to_string()),
+        (
+            "client/components/content/ProseH2.vue",
+            COMPONENT.to_string(),
+        ),
+        (
+            "client/components/forms/import/Picker.vue",
+            COMPONENT.to_string(),
+        ),
+        ("client/components/Editor.client.vue", COMPONENT.to_string()),
+        (
+            "client/plugins/setup.ts",
+            "import Alpha from '../components/Alpha.vue'\n".to_string(),
+        ),
+    ];
+    let dir = unused_repo("unused-vue-auto-registered", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    let listed = text(&output);
+    assert!(!listed.contains("component"), "{listed}");
+    let warning = String::from_utf8_lossy(&output.stderr);
+    assert!(warning.contains("1 of 7"), "{warning}");
+    assert!(output.status.success());
+}
+
+#[test]
+fn unused_lists_vue_components_nothing_refers_to() {
+    for (label, files, expected) in [
+        (
+            "plain",
+            vec![("resources/js/components/OldCard.vue", COMPONENT)],
+            vec!["resources/js/components/OldCard.vue:1-7 component OldCard"],
+        ),
+        (
+            "index names its folder",
+            vec![("resources/js/Widgets/index.vue", COMPONENT)],
+            vec!["resources/js/Widgets/index.vue:1-7 component Widgets"],
+        ),
+        (
+            "a search covers only its folder",
+            vec![
+                (
+                    "resources/js/app.ts",
+                    "import.meta.glob('./Pages/**/*.vue')\n",
+                ),
+                ("resources/js/Pages/Home.vue", COMPONENT),
+                ("resources/js/components/OldCard.vue", COMPONENT),
+            ],
+            vec!["resources/js/components/OldCard.vue:1-7 component OldCard"],
+        ),
+        (
+            "a built name covers only what it ends like",
+            vec![
+                ("resources/js/app.ts", "const tag = `${kind}-fieldtype`\n"),
+                ("resources/js/fields/TextFieldtype.vue", COMPONENT),
+                ("resources/js/fields/OldCard.vue", COMPONENT),
+            ],
+            vec!["resources/js/fields/OldCard.vue:1-7 component OldCard"],
+        ),
+        (
+            "what a script loads or builds is never a class",
+            vec![
+                (
+                    "resources/js/app.ts",
+                    "import.meta.glob('@/**/*.vue')\nconst tag = `sharp-${kind}`\n",
+                ),
+                ("app/SharpOld.php", "<?php\nclass SharpOld\n{\n}\n"),
+            ],
+            vec!["app/SharpOld.php:2-4 class SharpOld"],
+        ),
+        (
+            "what follows a dot is not the name",
+            vec![
+                ("resources/js/components/Old.client.vue", COMPONENT),
+                ("resources/js/components/Used.client.vue", COMPONENT),
+                (
+                    "resources/js/use.ts",
+                    "import Used from './components/Used.client.vue'\n",
+                ),
+            ],
+            vec!["resources/js/components/Old.client.vue:1-7 component Old"],
+        ),
+        (
+            "a bracketed route is never listed",
+            vec![
+                ("resources/js/pages/[slug].vue", COMPONENT),
+                ("resources/js/pages/forms/[id]/index.vue", COMPONENT),
+                ("resources/js/pages/[...all].vue", COMPONENT),
+            ],
+            vec![],
+        ),
+    ] {
+        let mut files = files;
+        files.extend(EXPLICITLY_IMPORTED);
+        let dir = vue_repo("unused-vue-listed", &files);
+        let output = run_in(&["unused"], &dir);
+        let listed = text(&output)
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(listed, expected, "{label}");
+        let header = text(&output).lines().next().unwrap_or_default().to_string();
+        if expected.iter().all(|line| line.contains(" component ")) && !expected.is_empty() {
+            assert!(header.contains(": 1 components, "), "{label}: {header}");
+        }
+    }
+}
+
+#[test]
+fn unused_leaves_vue_components_alone_when_something_may_use_them() {
+    let own_name = "<script>\nexport default { name: 'OldCard' }\n</script>\n";
+    let uses_kebab = "<template>\n  <old-card />\n</template>\n";
+    let dynamic_tag = "<template>\n  <component :is=\"`${kind}-fieldtype`\" />\n</template>\n";
+    for (label, files) in [
+        (
+            "import",
+            vec![
+                ("a/OldCard.vue", COMPONENT),
+                ("app.ts", "import OldCard from './OldCard.vue'\n"),
+            ],
+        ),
+        (
+            "kebab tag in another component",
+            vec![
+                ("a/OldCard.vue", COMPONENT),
+                ("a/Other.vue", uses_kebab),
+                ("app.ts", "import './a/Other.vue'\n"),
+            ],
+        ),
+        (
+            "kebab tag in a Blade view",
+            vec![
+                ("a/OldCard.vue", COMPONENT),
+                ("resources/views/home.blade.php", "<old-card></old-card>\n"),
+            ],
+        ),
+        (
+            "async component",
+            vec![
+                ("a/OldCard.vue", COMPONENT),
+                (
+                    "app.ts",
+                    "const c = defineAsyncComponent(() => import('./a/OldCard.vue'))\n",
+                ),
+            ],
+        ),
+        (
+            "router alias import",
+            vec![
+                ("a/OldCard.vue", COMPONENT),
+                (
+                    "router.ts",
+                    "const r = { component: () => import('@/a/OldCard.vue') }\n",
+                ),
+            ],
+        ),
+        (
+            "barrel",
+            vec![
+                ("a/OldCard.vue", COMPONENT),
+                (
+                    "index.ts",
+                    "export { default as OldCard } from './OldCard.vue'\n",
+                ),
+            ],
+        ),
+        (
+            "glob",
+            vec![
+                ("js/Pages/Admin/Home.vue", COMPONENT),
+                (
+                    "js/app.ts",
+                    "const p = import.meta.glob('./Pages/**/*.vue')\n",
+                ),
+            ],
+        ),
+        (
+            "eager glob",
+            vec![
+                ("js/Pages/Home.vue", COMPONENT),
+                (
+                    "js/app.ts",
+                    "const p = import.meta.globEager('./Pages/*.vue')\n",
+                ),
+            ],
+        ),
+        (
+            "dynamic import path",
+            vec![
+                ("js/Pages/Home.vue", COMPONENT),
+                (
+                    "js/app.ts",
+                    "const resolve = name => import(`./Pages/${name}.vue`)\n",
+                ),
+            ],
+        ),
+        (
+            "concatenated import path",
+            vec![
+                ("js/Pages/Home.vue", COMPONENT),
+                (
+                    "js/app.js",
+                    "const resolve = name => import('./Pages/' + name + '.vue')\n",
+                ),
+            ],
+        ),
+        (
+            "require.context",
+            vec![
+                ("js/components/OldCard.vue", COMPONENT),
+                (
+                    "js/app.js",
+                    "require.context('./components', true, /\\.vue$/)\n",
+                ),
+            ],
+        ),
+        (
+            "alias glob",
+            vec![
+                ("js/deep/er/OldCard.vue", COMPONENT),
+                ("js/app.ts", "import.meta.glob('@/**/*.vue')\n"),
+            ],
+        ),
+        (
+            "built in a template",
+            vec![
+                ("js/fields/TextFieldtype.vue", COMPONENT),
+                ("js/Form.vue", dynamic_tag),
+                ("js/app.ts", "import './Form.vue'\n"),
+            ],
+        ),
+        (
+            "built by joining",
+            vec![
+                ("js/icons/IconHome.vue", COMPONENT),
+                ("js/app.ts", "const name = 'icon-' + page\n"),
+            ],
+        ),
+        (
+            "imported as its folder",
+            vec![
+                ("js/Widgets/index.vue", COMPONENT),
+                ("js/app.ts", "import Widgets from './Widgets'\n"),
+            ],
+        ),
+        ("names itself", vec![("js/OldCard.vue", own_name)]),
+    ] {
+        let mut files = files;
+        files.extend(EXPLICITLY_IMPORTED);
+        let dir = vue_repo("unused-vue-quiet", &files);
+        let output = run_in(&["unused"], &dir);
+        let listed = text(&output)
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(listed, Vec::<String>::new(), "{label}");
+    }
+}
+
+#[test]
+fn scan_marks_markup_inside_an_unused_vue_component() {
+    let dir = pages(
+        "scan-unused-vue",
+        &[
+            ("OldPager.vue", PAGER.to_string()),
+            ("Pager.vue", PAGER.to_string()),
+        ],
+    );
+    write(&dir, "app.ts", "import Pager from './Pager.vue'\n");
+    for (file, contents) in EXPLICITLY_IMPORTED {
+        std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+        write(&dir, file, contents);
+    }
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "-A"]);
+    let plain = text(&run_in(&["scan"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(
+        plain.contains("OldPager.vue:6-16 <div> (unused)"),
+        "{plain}"
+    );
+    assert!(plain.contains("Pager.vue:6-16 <div>\n"), "{plain}");
+}

@@ -545,14 +545,29 @@ pub fn text(
     Ok(out)
 }
 
+/// What the header calls the items. Only a class or a component has a space in its name:
+/// `trait Scans`, `component Card`.
+fn unused_kinds(items: &[Unused]) -> &'static str {
+    let component = |item: &&Unused| item.name.starts_with("component ");
+    let components = items.iter().filter(component).count();
+    if components > 0 && components == items.len() {
+        return "components";
+    }
+    let class = items
+        .iter()
+        .any(|item| item.name.contains(' ') && !component(&item));
+    match (components > 0, class) {
+        (true, true) => "components, classes and functions",
+        (true, false) => "components and functions",
+        (false, true) => "classes and functions",
+        (false, false) => "functions",
+    }
+}
+
 pub fn unused_text(root: &str, found: &Found, budget: Option<usize>) -> String {
     let size = |start: usize, end: usize| end - start + 1;
     let lines: usize = found.items.iter().map(|i| size(i.start, i.end)).sum();
-    // Only a class item has a space in its name: `trait Scans`.
-    let kinds = match found.items.iter().any(|item| item.name.contains(' ')) {
-        true => "classes and functions",
-        false => "functions",
-    };
+    let kinds = unused_kinds(&found.items);
     let mut out = format!(
         "# lyrebird {VERSION} unused {root}: {} {kinds}, ~{lines} lines that nothing in this repo refers to. Callers outside it are not checked.\n",
         found.items.len()
