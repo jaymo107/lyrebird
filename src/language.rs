@@ -41,6 +41,8 @@ pub struct DeclaredClass {
     pub attributed: bool,
     /// `class`, `trait`, `interface` or `enum` and its lines, unless its own file excuses it.
     pub listable: Option<(&'static str, (usize, usize))>,
+    /// Its name is its file's, so its own file need not write it.
+    pub named_by_file: bool,
 }
 
 #[derive(Default)]
@@ -63,6 +65,8 @@ pub struct Declarations {
     pub registered: Vec<String>,
     /// Folders a file finds classes in without naming them, such as `ai/tools`.
     pub searched: Vec<String>,
+    /// Word fragments a file joins to a computed part, such as `icon` in `'icon-' + name`.
+    pub built: Vec<String>,
 }
 
 pub fn is_library(repository: &Path) -> bool {
@@ -348,7 +352,7 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
         imports: |_| Vec::new(),
         reads: |_, _| Reads::default(),
         traits: None,
-        declarations: None,
+        declarations: Some(vue::declarations),
     }
 }
 

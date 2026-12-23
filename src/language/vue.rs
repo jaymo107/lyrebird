@@ -1,7 +1,8 @@
-use super::{Import, Language, Reads, typescript};
+use super::{Declarations, DeclaredClass, Import, Language, Reads, typescript};
 use crate::unit::words;
 use std::borrow::Cow;
 use std::collections::HashMap;
+use tree_sitter::Node;
 
 type Bytes = std::ops::Range<usize>;
 
@@ -439,4 +440,180 @@ fn reads(markup: &str, imports: &[Import]) -> Reads {
         }
     }
     reads
+}
+
+const GLOBS: [&str; 3] = [
+    "import.meta.glob(",
+    "import.meta.globEager(",
+    "require.context(",
+];
+const PATH_STARTS: [&str; 4] = ["./", "../", "@/", "~/"];
+const SHORTEST_BUILT_WORD: usize = 4;
+const MOST_INTERPOLATED: usize = 200;
+
+/// What `unused` needs from a script or a component: the component itself, the folders files
+/// are loaded from without being named, and the words names are built from.
+pub fn declarations(path: &str, _root: Node, source: &[u8]) -> Declarations {
+    let text = String::from_utf8_lossy(source);
+    let mut found = Declarations::default();
+    if path.ends_with(".vue") {
+        found.classes.push(component(path, &text));
+    }
+    found.searched = searched_folders(path, &text);
+    found.built = built_words(&text);
+    found
+}
+
+fn component(path: &str, text: &str) -> DeclaredClass {
+    let name = component_name(path);
+    DeclaredClass {
+        full_name: name.clone(),
+        listable: Some(("component", (1, text.lines().count().max(1)))),
+        named_by_file: true,
+        name,
+        ..DeclaredClass::default()
+    }
+}
+
+/// The file's name, or its folder's for `index.vue`.
+fn component_name(path: &str) -> String {
+    let mut parts = path.rsplit('/');
+    let file = parts.next().unwrap_or_default();
+    let stem = file.strip_suffix(".vue").unwrap_or(file);
+    match (stem, parts.next()) {
+        ("index", Some(folder)) if !folder.is_empty() => folder.to_string(),
+        _ => stem.to_string(),
+    }
+}
+
+fn searched_folders(path: &str, text: &str) -> Vec<String> {
+    let mut folders = Vec::new();
+    for call in GLOBS {
+        for (at, _) in text.match_indices(call) {
+            let after = text[at + call.len()..]
+                .trim_start()
+                .trim_start_matches('[')
+                .trim_start();
+            let Some(pattern) = quoted(after) else {
+                continue;
+            };
+            match call.starts_with("require") {
+                true => folders.push(fixed_folder(&format!("{pattern}/"), path)),
+                false => folders.push(fixed_folder(pattern, path)),
+            }
+        }
+    }
+    for (at, quote) in quotes(text) {
+        let after = &text[at + 1..];
+        if PATH_STARTS.iter().any(|start| after.starts_with(start))
+            && let Some(start) = built_path(after, quote)
+        {
+            folders.push(fixed_folder(start, path));
+        }
+    }
+    folders
+}
+
+fn quotes(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    text.char_indices()
+        .filter(|(_, c)| matches!(c, '\'' | '"' | '`'))
+}
+
+/// What a string says, when `text` starts with its opening quote.
+fn quoted(text: &str) -> Option<&str> {
+    let quote = text
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '\'' | '"' | '`'))?;
+    let inside = &text[1..];
+    inside.find([quote, '\n']).map(|end| &inside[..end])
+}
+
+/// The start of a path that is finished at run time: before a `${`, or before a `+`.
+fn built_path(after: &str, quote: char) -> Option<&str> {
+    let end = after.find([quote, '\n'])?;
+    let interpolated = after[..end].find("${").filter(|_| quote == '`');
+    if let Some(at) = interpolated {
+        return Some(&after[..at]);
+    }
+    let closed = after[end..].starts_with(quote);
+    let joined = after[end + 1..].trim_start().starts_with('+');
+    (closed && joined).then(|| &after[..end])
+}
+
+/// The folder a path or glob always starts with, lowercased. Nothing fixed in a path that starts
+/// with `.` means the file's own folder, and nothing fixed in any other means every folder (`""`).
+fn fixed_folder(pattern: &str, path: &str) -> String {
+    let fixed = pattern.split(['*', '{']).next().unwrap_or_default();
+    let folder = fixed.rsplit_once('/').map_or("", |split| split.0);
+    let mut segments = folder
+        .split('/')
+        .filter(|segment| !matches!(*segment, "" | "." | ".."))
+        .skip_while(|segment| segment.starts_with(['@', '~']))
+        .peekable();
+    if segments.peek().is_none() {
+        let own = path.rsplit_once('/').map_or("", |split| split.0);
+        return match pattern.starts_with('.') {
+            true => own.to_lowercase(),
+            false => String::new(),
+        };
+    }
+    segments.collect::<Vec<_>>().join("/").to_lowercase()
+}
+
+/// `icon` in `` `icon-${name}` `` and `'icon-' + name`, `fieldtype` in `` `${kind}-fieldtype` ``.
+fn built_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for (at, _) in text.match_indices("${") {
+        words.push(word_before(&text[..at]));
+        let rest = &text[at + 2..];
+        if let Some(end) = closing_brace(rest) {
+            words.push(word_after(&rest[end + 1..]));
+        }
+    }
+    for (at, _) in text.match_indices('+') {
+        let left = text[..at].trim_end();
+        if left.ends_with(['\'', '"', '`']) {
+            words.push(word_before(&left[..left.len() - 1]));
+        }
+        let right = text[at + 1..].trim_start();
+        if right.starts_with(['\'', '"', '`']) {
+            words.push(word_after(&right[1..]));
+        }
+    }
+    words.retain(|word| word.chars().filter(|c| c.is_alphabetic()).count() >= SHORTEST_BUILT_WORD);
+    words
+}
+
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_')
+}
+
+fn word_before(text: &str) -> String {
+    let start = text
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !in_word(*c))
+        .map_or(0, |(at, c)| at + c.len_utf8());
+    text[start..].to_string()
+}
+
+fn word_after(text: &str) -> String {
+    let end = text.find(|c| !in_word(c)).unwrap_or(text.len());
+    text[..end].to_string()
+}
+
+/// Where the `}` that closes a `${` is, in the text after it. An expression longer than a line or
+/// two is not looked for, so that an unclosed one costs nothing.
+fn closing_brace(text: &str) -> Option<usize> {
+    let mut open = 0usize;
+    for (at, c) in text.char_indices().take(MOST_INTERPOLATED) {
+        match c {
+            '{' => open += 1,
+            '}' if open == 0 => return Some(at),
+            '}' => open -= 1,
+            _ => {}
+        }
+    }
+    None
 }
