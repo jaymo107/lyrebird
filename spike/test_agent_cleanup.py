@@ -35,6 +35,38 @@ class Logic(unittest.TestCase):
             "-private-tmp-claude-501-lyrebird-ticket16-runs-runs-calendar-entry-start-A-1",
         )
 
+    def test_follow_ups_stop_when_a_reply_changes_nothing_or_the_money_is_spent(self):
+        cases = {
+            "unchanged after the second": (["a", "ab", "ab", "abc"], [0.5] * 5, 3),
+            "all three sent": (["a", "ab", "abc", "abcd"], [0.5] * 5, 4),
+            "nothing at first still asks once": (["", ""], [0.5] * 5, 2),
+            "budget spent": (["a", "ab", "abc", "abcd"], [2.0, 1.5, 0.5, 0.5], 2),
+        }
+        for name, (patches, costs, calls) in cases.items():
+            with self.subTest(name):
+                sent, patches_left = [], list(patches)
+
+                def ask(prompt, resume, budget):
+                    sent.append((prompt, resume, budget))
+                    cost = costs[len(sent) - 1]
+                    return {"session": f"s{len(sent)}", "cost": cost, "seconds": 1, "turns": 2, "ok": True, "denied": 0,
+                            "lyrebird_calls": [], "summary": f"r{len(sent)}",
+                            "tokens": {"input": 1, "output": 1, "cache_read": 1, "cache_creation": 1, "total": 4}}
+
+                merged = cleanup.converse("go", ask, lambda: patches_left.pop(0), 3.0)
+                self.assertEqual(len(sent), calls)
+                self.assertEqual([s[0] for s in sent], ["go"] + [cleanup.FOLLOW_UP] * (calls - 1))
+                self.assertEqual([s[1] for s in sent], [None] + [f"s{i}" for i in range(1, calls)])
+                self.assertAlmostEqual(merged["cost"], sum(costs[:calls]))
+                self.assertEqual(merged["turns"], 2 * calls)
+                self.assertEqual(merged["tokens"]["total"], 4 * calls)
+                self.assertEqual(merged["sessions"], [f"s{i}" for i in range(1, calls + 1)])
+                self.assertEqual(merged["summary"], f"r{calls}")
+                spent = 0
+                for prompt, resume, budget in sent:
+                    self.assertAlmostEqual(budget, 3.0 - spent)
+                    spent += costs[sent.index((prompt, resume, budget))]
+
     def test_the_bar(self):
         cases = {
             "pass": (runs([10, 12, 11]), runs([2, 3, 4]), "PASS"),

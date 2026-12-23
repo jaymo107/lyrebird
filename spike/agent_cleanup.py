@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Does an agent that has `lyrebird scan` simplify a codebase more than the same agent without it?
 
-  agent_cleanup.py run --apps koel --arms N,T --reps 1 --budget-usd 8 [--jobs 2]
+  agent_cleanup.py run --apps koel --arms N,T --reps 1 --budget-usd 8 [--run-budget-usd 3] [--jobs 2]
   agent_cleanup.py report [--results DIR]
 
 Arms: N gets the same instruction as T but no tool. T also gets `lyrebird scan app` output in its prompt and may run
 `lyrebird`. Each run: a fresh clone of the pinned public app, one `claude -p` session told to make the code simpler
-without changing behaviour, then the patch it leaves under app/ is judged by bench/yield.py (the project's tests and
+without changing behaviour, followed by up to 3 "keep going" messages (stopping when one changes nothing) within
+one budget per run (--run-budget-usd), the same in both arms; then the patch it leaves under app/ is judged by bench/yield.py (the project's tests and
 PHPStan, base against changed, in Docker) and by one blind Opus review that is never told the arm.
 safe_removed is the lines the patch removed net, or 0 when it broke a test or PHPStan. The bar for an app: T's mean
 safe_removed at least twice N's, T's mean tokens no higher than N's, and every T run above every N run, from at
@@ -39,8 +40,15 @@ BASE = os.path.realpath(os.path.expanduser(os.environ.get("LYREBIRD_CLEANUP_RUNS
 TRANSCRIPTS = os.path.expanduser("~/.claude/projects")
 MODEL, REVIEWER = "claude-sonnet-5-5", "claude-opus-5-5"
 ARMS = ("N", "T")
-BASH = ["php -l *", "git diff*", "git status*", "git rm *", "ls*"]
-RUN_TIMEOUT, REVIEW_TIMEOUT, REVIEW_LIMIT = 2700, 900, 150_000
+BASH = ["php -l *", "git diff*", "git status*", "git rm *", "ls*", "grep *", "find *", "wc *", "sed -n *"]
+# find can run or delete; project code runs only in Docker.
+BASH_DENIED = ["find *-exec*", "find *-delete*", "find *-ok*"]
+FOLLOW_UPS = 3
+FOLLOW_UP = (
+    "Keep going: look again under app/ for more code you can delete or merge by the same rules. "
+    "If nothing is left that is worth changing, change nothing and say so."
+)
+RUN_TIMEOUT, REVIEW_TIMEOUT, REVIEW_LIMIT, REVIEW_BUDGET = 2700, 900, 150_000, 1.0
 LEAK_MARKERS = ("Find and extend what exists", "PONYTAIL")
 PROMPT = (
     "Make this codebase simpler without changing its behaviour. Work only on the PHP code under app/. Delete dead "
@@ -56,7 +64,8 @@ TOOL_NOTE = (
 REVIEW_ASK = (
     "This patch was written by an agent asked to make the codebase simpler without changing behaviour. Split it into "
     "its separate changes (one per refactor or deletion). For each, decide accept or reject under the rule above "
-    "(deletions of dead code: accept only if nothing could still call it). Reply with JSON only: "
+    "(deletions of dead code: accept only if nothing could still call it). The current folder holds the code before "
+    "the patch: read and search it to check callers and registrations before you judge. Reply with JSON only: "
     '{"changes": [{"files": [...], "what": "...", "lines_removed": n, "accept": true|false, "why": "..."}]}'
 )
 
@@ -99,19 +108,51 @@ def tokens(text):
     return {**found, "total": sum(found.values())}
 
 
-def claude(prompt, clone, env, arm, outfile):
+def claude(prompt, clone, env, arm, outfile, resume, budget):
     command = [
         "claude", "-p", "--model", MODEL, "--setting-sources", "project", "--disable-slash-commands",
         "--strict-mcp-config", "--tools", "Read,Grep,Glob,Edit,Write,Bash", "--permission-mode", "acceptEdits",
-        "--max-budget-usd", "3", "--output-format", "stream-json", "--verbose",
+        "--max-budget-usd", f"{budget:.2f}", "--output-format", "stream-json", "--verbose",
     ]
     for pattern in BASH + (["lyrebird *"] if arm == "T" else []):
         command += ["--allowedTools", f"Bash({pattern})"]
+    for pattern in BASH_DENIED:
+        command += ["--disallowedTools", f"Bash({pattern})"]
+    if resume:
+        command += ["--resume", resume]
     started = time.time()
     out = capture(command, clone, env, prompt, RUN_TIMEOUT)
     with open(outfile, "w") as file:
         file.write(out)
     return {**reuse.parse_events(out, time.time() - started), "tokens": tokens(out)}
+
+
+def converse(prompt, ask, patch, budget):
+    """The task, then FOLLOW_UP until a reply leaves the patch as it was, FOLLOW_UPS are sent, or the budget is spent.
+    Both arms get the same rule and one budget for the whole run, so neither can buy more turns."""
+    parts = [ask(prompt, None, budget)]
+    last = patch()
+    while len(parts) <= FOLLOW_UPS:
+        spent = sum(part["cost"] for part in parts)
+        if spent >= budget:
+            break
+        parts.append(ask(FOLLOW_UP, parts[-1]["session"], budget - spent))
+        now = patch()
+        if now == last:
+            break
+        last = now
+    return merge(parts)
+
+
+def merge(parts):
+    total = lambda key: sum(part[key] for part in parts)
+    counts = {key: sum(part["tokens"][key] for part in parts) for key in parts[0]["tokens"]}
+    return {
+        "cost": total("cost"), "seconds": total("seconds"), "turns": total("turns"), "denied": total("denied"),
+        "ok": all(part["ok"] for part in parts), "tokens": counts, "summary": parts[-1]["summary"],
+        "sessions": [part["session"] for part in parts], "session": parts[0]["session"],
+        "lyrebird_calls": [call for part in parts for call in part["lyrebird_calls"]],
+    }
 
 
 def encode(path):
@@ -143,6 +184,16 @@ def collect_patch(clone):
     return patch, sum(int(added) + int(gone) for added, gone, _ in counts if added != "-")
 
 
+def unchanged_copy(clone):
+    """The clone put back as it was, moved to a name that does not say which arm it came from."""
+    reuse.run(["git", "reset", "-q", "--hard", "HEAD"], cwd=clone)
+    reuse.run(["git", "clean", "-fdxq"], cwd=clone)
+    target = os.path.join(BASE, "review", secrets.token_hex(4))
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    os.rename(clone, target)
+    return target
+
+
 def score(net, broke):
     if broke or net >= 0:
         return 0
@@ -165,12 +216,12 @@ def parse_review(text):
     return json.loads(text[text.index("{"): text.rindex("}") + 1])["changes"]
 
 
-def review_patch(patch):
-    folder = os.path.join(BASE, "review", secrets.token_hex(4))
-    os.makedirs(folder)
+def review_patch(patch, folder):
+    """folder holds the code before the patch, under a name that does not give the arm away."""
     command = [
-        "claude", "-p", "--model", REVIEWER, "--setting-sources", "project", "--strict-mcp-config", "--tools", "",
-        "--max-budget-usd", "1", "--output-format", "json",
+        "claude", "-p", "--model", REVIEWER, "--setting-sources", "project", "--strict-mcp-config",
+        "--tools", "Read,Grep,Glob",
+        "--max-budget-usd", f"{REVIEW_BUDGET:.2f}", "--output-format", "json",
     ]
     prompt = "\n\n".join([bench.judging_rule(), "Patch:\n" + patch[:REVIEW_LIMIT], REVIEW_ASK])
     out = capture(command, folder, None, prompt, REVIEW_TIMEOUT)
@@ -188,13 +239,13 @@ def review_patch(patch):
     return {**found, "changes": changes, "accepted": len(accepted), "accepted_lines": sum(lines)}
 
 
-def assess(app, ident, folder, patch, binary):
+def assess(app, ident, folder, patch, binary, before):
     if not patch.strip():
         return {"net": 0, "broke": False, "tests": "-", "phpstan": 0, "safe_removed": 0}
     judged = judge(app, ident, os.path.join(folder, "patch.diff"), binary)
     if "judge_error" not in judged:
         judged["safe_removed"] = score(judged["net"], judged["broke"])
-    return {**judged, **review_patch(patch)}
+    return {**judged, **review_patch(patch, before)}
 
 
 def spent(results):
@@ -208,7 +259,7 @@ def spent(results):
     return total
 
 
-def execute(app, arm, rep, bindir, tree, cap):
+def execute(app, arm, rep, bindir, tree, cap, run_budget):
     results = os.path.join(BASE, "results")
     ident = f"{app}.{arm}.{rep}"
     folder = os.path.join(results, ident)
@@ -220,22 +271,33 @@ def execute(app, arm, rep, bindir, tree, cap):
     prepare_clone(tree, clone)
     os.makedirs(folder, exist_ok=True)
     scan = scan_output(clone, bindir) if arm == "T" else ""
-    events = claude(build_prompt(arm, scan), clone, tool_env(bindir), arm, os.path.join(folder, "events.jsonl"))
-    found, leaked = leaks(clone, events["session"])
+    asked = []
+
+    def ask(prompt, resume, budget):
+        asked.append(prompt)
+        outfile = os.path.join(folder, f"events-{len(asked)}.jsonl")
+        return claude(prompt, clone, tool_env(bindir), arm, outfile, resume, budget)
+
+    events = converse(build_prompt(arm, scan), ask, lambda: collect_patch(clone)[0], run_budget)
+    checked = [leaks(clone, session) for session in events["sessions"]]
+    found = all(seen for seen, _ in checked)
+    leaked = sorted({marker for _, markers in checked for marker in markers})
     patch, outside = collect_patch(clone)
     with open(os.path.join(folder, "patch.diff"), "w") as file:
         file.write(patch)
+    before = unchanged_copy(clone)
     calls = [{"command": c["command"], "output_chars": c["output_chars"]} for c in events["lyrebird_calls"]]
     row = {
         "name": ident, "app": app, "arm": arm, "rep": rep, "cost": events["cost"], "seconds": events["seconds"],
         "turns": events["turns"], "ok": events["ok"], "denied": events["denied"], "tokens": events["tokens"],
         "scan_chars": len(scan), "lyrebird_calls": calls, "tool_chars": len(scan) + sum(c["output_chars"] for c in calls),
         "transcript_found": found, "leaked": leaked, "outside_lines": outside, "summary": events["summary"],
-        **assess(app, ident, folder, patch, os.path.join(bindir, "lyrebird")),
+        "messages": len(events["sessions"]),
+        **assess(app, ident, folder, patch, os.path.join(bindir, "lyrebird"), before),
     }
     with open(os.path.join(folder, "summary.json"), "w") as file:
         json.dump(row, file, indent=1)
-    shutil.rmtree(clone, ignore_errors=True)
+    shutil.rmtree(before, ignore_errors=True)
     return ident, f"${row['cost']:.2f} {row['seconds']:.0f}s net {row.get('net', '?')} safe {row.get('safe_removed', '?')}"
 
 
@@ -251,7 +313,7 @@ def command_run(options):
     jobs = [(app, arm, rep) for rep in range(1, options.reps + 1) for app in apps for arm in arms]
     print(f"{len(jobs)} runs, model {MODEL}", flush=True)
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
-        futures = [pool.submit(execute, app, arm, rep, bindir, trees[app], options.budget_usd) for app, arm, rep in jobs]
+        futures = [pool.submit(execute, app, arm, rep, bindir, trees[app], options.budget_usd, options.run_budget_usd) for app, arm, rep in jobs]
         for future in concurrent.futures.as_completed(futures):
             try:
                 print(*future.result(), flush=True)
@@ -340,6 +402,7 @@ def main():
     runner.add_argument("--reps", type=int, default=1)
     runner.add_argument("--jobs", type=int, default=2)
     runner.add_argument("--budget-usd", type=float, required=True)
+    runner.add_argument("--run-budget-usd", type=float, default=3.0)
     reporter = sub.add_parser("report")
     reporter.add_argument("--results", default=os.path.join(BASE, "results"))
     options = parser.parse_args()
