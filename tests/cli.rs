@@ -6465,7 +6465,7 @@ fn unused_leaves_exports_of_a_module_read_by_key_alone() {
         ),
         (
             "lazy loader leaves everything",
-            "const lazyPage = () => import('./x');\nconsole.log(lazyPage);\n",
+            "const lazyPage = () => import('./x');\nfunction lazyPart() {\n  return import('./x');\n}\nconsole.log(lazyPage, lazyPart);\n",
             vec![],
             vec!["alpha", "beta", "deadOther"],
         ),
