@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 import tempfile
@@ -134,11 +135,43 @@ class Logic(unittest.TestCase):
         self.assertNotIn("Bash(lyrebird *)", argv_n)
         self.assertIn("1.50", argv_n)
 
-    def test_read_only_loops_are_allowed_but_running_php_or_deleting_is_not(self):
+    def test_only_single_read_only_commands_are_allowed_in_both_arms(self):
         allowed = set(cleanup.BASH)
-        self.assertTrue({"for *", "while *", "done", "do grep *", "do find *", "do wc *", "do sed -n *"} <= allowed)
-        self.assertFalse({"do git rm *", "php *", "php -r *", "do php *"} & allowed)
+        self.assertTrue({"grep *", "find *", "wc *", "sed -n *", "php -l *", "git rm *"} <= allowed)
+        self.assertFalse({"for *", "while *", "done", "do grep *", "php *", "php -r *"} & allowed)
         self.assertIn("find *-exec*", cleanup.BASH_DENIED)
+
+    def test_the_clone_keeps_the_files_but_no_trace_of_where_it_came_from(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "lyrebird-bench-source")
+            os.makedirs(os.path.join(source, "app"))
+            open(os.path.join(source, "app", "a.php"), "w").write("<?php\n")
+            for command in (["init", "-q"], ["add", "-A"], ["-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-qm", "m"]):
+                cleanup.reuse.run(["git", *command], cwd=source)
+            clone = os.path.join(folder, "abc")
+            cleanup.prepare_clone(source, clone)
+            self.assertTrue(os.path.isfile(os.path.join(clone, "app", "a.php")))
+            leftovers = [os.path.join(root, name) for root, _, names in os.walk(os.path.join(clone, ".git")) for name in names]
+            for path in leftovers:
+                self.assertNotIn(b"lyrebird-bench", open(path, "rb").read(), path)
+
+    def test_the_binary_sits_in_a_neutral_folder_and_the_agents_environment_names_neither_tool_nor_arm(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "lyrebird")
+            open(source, "w").write("x")
+            os.environ["LYREBIRD_BIN"] = source
+            try:
+                bindir = cleanup.prepare_binary()
+                self.assertRegex(os.path.basename(bindir), r"^[a-z]{12}$")
+                self.assertTrue(os.path.isfile(os.path.join(bindir, "lyrebird")))
+                shutil.rmtree(bindir)
+                env = cleanup.tool_env(bindir, "/tmp/qqq")
+            finally:
+                del os.environ["LYREBIRD_BIN"]
+        self.assertEqual(env["PWD"], "/tmp/qqq")
+        self.assertTrue(env["PATH"].startswith(bindir + os.pathsep))
+        self.assertNotIn("OLDPWD", env)
+        self.assertEqual([key for key in env if key.startswith("LYREBIRD_")], [])
 
     def test_every_denied_command_is_recorded_and_reported_per_arm(self):
         with tempfile.TemporaryDirectory() as folder:

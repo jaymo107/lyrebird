@@ -8,10 +8,12 @@ Arms: N gets the same instruction as T but no tool. T also gets `lyrebird scan a
 in its prompt, as a user of the tool would have, and may run `lyrebird`. The binary is on PATH in both arms (the same
 environment); only T's allowlist has `lyrebird *`, so an N call is denied and recorded. Apart from the tool note and
 that one permission the arms are identical: prompt, follow-ups, one budget per run (--run-budget-usd, USD 1.50), and the
-allowlist, which has read-only search forms (grep, find without -exec/-delete, wc, sed -n, and for/while loops around
-them) and not php scripts, `php -r` or anything that runs project code. Every denied command is kept per run and listed
+allowlist, which has single read-only search commands (grep, find without -exec/-delete, wc, sed -n). Shell loops are
+denied in both arms (Claude Code's permission check refuses a command with a variable it cannot see before it runs),
+as are php scripts, `php -r` and anything that runs project code. Every denied command is kept per run and listed
 by `report`, per arm. The clone, and the review copy, sit in folders named by random letters, so no folder name gives
-away the tool or the arm.
+away the tool or the arm: the clone has no remote and no reflog naming its source, the binary is in a folder of random
+letters, and the agent's environment has PWD set to the clone, no OLDPWD and no LYREBIRD_* variables.
 Each run: a fresh clone of the pinned public app, one `claude -p` session told to make the code simpler
 without changing behaviour, followed by up to 3 "keep going" messages (stopping when one changes nothing); then the
 patch it leaves under app/ is judged by bench/yield.py (the project's tests and PHPStan, base against changed, in
@@ -50,8 +52,7 @@ TRANSCRIPTS = os.path.expanduser("~/.claude/projects")
 MODEL, REVIEWER = "claude-sonnet-5-5", "claude-opus-5-5"
 ARMS = ("N", "T")
 READ_ONLY = ["php -l *", "git diff*", "git status*", "ls*", "grep *", "find *", "wc *", "sed -n *"]
-LOOPS = ["for *", "while *", "done"] + [f"do {form}" for form in READ_ONLY]
-BASH = READ_ONLY + ["git rm *"] + LOOPS
+BASH = READ_ONLY + ["git rm *"]
 # find can run or delete; project code runs only in Docker.
 BASH_DENIED = ["find *-exec*", "find *-delete*", "find *-ok*"]
 FOLLOW_UPS = 3
@@ -89,8 +90,12 @@ def build_prompt(arm, report):
     return PROMPT
 
 
-def tool_env(bindir):
-    return {**os.environ, "PATH": bindir + os.pathsep + os.environ["PATH"]}
+def tool_env(bindir, cwd=None):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("LYREBIRD_") and key != "OLDPWD"}
+    env["PATH"] = bindir + os.pathsep + os.environ["PATH"]
+    if cwd:
+        env["PWD"] = cwd
+    return env
 
 
 def tool_report(root, bindir):
@@ -190,6 +195,7 @@ def leaks(clone, session):
 def prepare_clone(tree, clone):
     reuse.run(["git", "clone", "-q", "--no-hardlinks", str(tree), clone])
     reuse.run(["git", "remote", "remove", "origin"], cwd=clone)
+    shutil.rmtree(os.path.join(clone, ".git", "logs"), ignore_errors=True)
     reuse.run(["git", "config", "user.email", "run@example.invalid"], cwd=clone)
     reuse.run(["git", "config", "user.name", "run"], cwd=clone)
 
@@ -301,7 +307,7 @@ def execute(app, arm, rep, bindir, tree, cap, run_budget):
     def ask(prompt, resume, budget):
         asked.append(prompt)
         outfile = os.path.join(folder, f"events-{len(asked)}.jsonl")
-        return claude(prompt, clone, tool_env(bindir), arm, outfile, resume, budget)
+        return claude(prompt, clone, tool_env(bindir, clone), arm, outfile, resume, budget)
 
     events = converse(build_prompt(arm, report), ask, lambda: collect_patch(clone)[0], run_budget)
     checked = [leaks(clone, session) for session in events["sessions"]]
@@ -348,8 +354,8 @@ def command_run(options):
 
 
 def prepare_binary():
-    target = os.path.join(BASE, "bin")
-    os.makedirs(target, exist_ok=True)
+    target = neutral_folder()
+    os.makedirs(target)
     source = os.path.expanduser(os.environ.get("LYREBIRD_BIN", os.path.join(ROOT, "target/release/lyrebird")))
     shutil.copy2(source, os.path.join(target, "lyrebird"))
     return target
