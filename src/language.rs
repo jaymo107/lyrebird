@@ -65,6 +65,8 @@ pub struct Declarations {
     pub registered: Vec<String>,
     /// Folders a file finds classes in without naming them, such as `ai/tools`.
     pub searched: Vec<String>,
+    /// Components a script names by their file, such as `Card` in `'./Card.vue'`.
+    pub imported: Vec<String>,
     /// Folders a script loads components from without naming them, such as `pages`; `""` is every folder.
     pub loaded: Vec<String>,
     /// Word fragments a script joins to a computed part, such as `icon` in `'icon-' + name`.

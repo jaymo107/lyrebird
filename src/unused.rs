@@ -46,6 +46,8 @@ struct Declaring {
     class_paths: Vec<(String, String)>,
     searched: HashSet<String>,
     loaded: HashSet<String>,
+    /// Components some script names by their file, as keys.
+    imported: HashSet<String>,
     /// The words of `built`, as keys.
     built: HashSet<String>,
     strings: HashSet<String>,
@@ -138,7 +140,20 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
         })
         .map(|candidate| item(candidate, &declaring.classes))
         .collect();
-    items.extend(dead.iter().filter_map(|&at| class_item(&declaring, at)));
+    let (imported, components) = imported_components(&declaring);
+    let trusted = imported * 4 >= components * 3;
+    let unnamed = dead
+        .iter()
+        .filter(|&&at| declaring.classes[at].named_by_file);
+    if !trusted && unnamed.count() > 0 {
+        eprintln!(
+            "warning: Vue components left out: only {imported} of {components} are imported by file name, so the rest are found some other way, such as auto-imports or routes from folders"
+        );
+    }
+    let listed = dead
+        .iter()
+        .filter(|&&at| trusted || !declaring.classes[at].named_by_file);
+    items.extend(listed.filter_map(|&at| class_item(&declaring, at)));
     items.sort_by(|a, b| {
         let size = |item: &Unused| item.end - item.start;
         size(b)
@@ -236,6 +251,21 @@ fn found_by_convention<'a>(
         .collect()
 }
 
+/// Of the components the scripts do not load by a folder or a built name, how many some script
+/// imports by file. Where most are not, something else finds them, such as auto-imports or routes
+/// from folders, so an unnamed one may still be used.
+fn imported_components(declaring: &Declaring) -> (usize, usize) {
+    let components: Vec<&DeclaredClass> = (0..declaring.classes.len())
+        .filter(|&at| declaring.classes[at].named_by_file && !loaded_unnamed(declaring, at))
+        .map(|at| &declaring.classes[at])
+        .collect();
+    let imported = components
+        .iter()
+        .filter(|class| declaring.imported.contains(&key(&class.name)))
+        .count();
+    (imported, components.len())
+}
+
 /// A component a script may load without writing its name. Scripts load only components, so
 /// these never excuse a class.
 fn loaded_unnamed(declaring: &Declaring, at: usize) -> bool {
@@ -301,6 +331,8 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
         all.classes.extend(declared.classes);
         all.searched.extend(declared.searched);
         all.loaded.extend(declared.loaded);
+        all.imported
+            .extend(declared.imported.iter().map(|name| key(name)));
         all.built
             .extend(declared.built.iter().map(|word| key(word)));
         all.strings.extend(declared.strings);

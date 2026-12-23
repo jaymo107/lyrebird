@@ -5898,6 +5898,59 @@ fn vue_repo(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     unused_repo(name, &files)
 }
 
+/// A repository that imports its components by file name, as most Vite and Inertia apps do.
+const EXPLICITLY_IMPORTED: [(&str, &str); 7] = [
+    (
+        "resources/js/main.ts",
+        "import A from './shared/Alpha.vue'\nimport B from './shared/Bravo.vue'\nimport C from './shared/Charlie.vue'\nimport D from './shared/Delta.vue'\nimport E from './shared/Echo.vue'\nimport F from './shared/Foxtrot.vue'\n",
+    ),
+    ("resources/js/shared/Alpha.vue", COMPONENT),
+    ("resources/js/shared/Bravo.vue", COMPONENT),
+    ("resources/js/shared/Charlie.vue", COMPONENT),
+    ("resources/js/shared/Delta.vue", COMPONENT),
+    ("resources/js/shared/Echo.vue", COMPONENT),
+    ("resources/js/shared/Foxtrot.vue", COMPONENT),
+];
+
+#[test]
+fn unused_lists_no_vue_component_where_the_repo_rarely_imports_them_by_file_name() {
+    let tag = |name: &str| format!("<template>\n  <{name} />\n</template>\n");
+    let index = format!(
+        "{}{}{}",
+        tag("FormsImportPicker"),
+        tag("Alpha"),
+        tag("Bravo")
+    );
+    let files: Vec<(&str, String)> = vec![
+        ("client/pages/index.vue", index),
+        ("client/pages/templates/[slug].vue", COMPONENT.to_string()),
+        ("client/pages/about.vue", COMPONENT.to_string()),
+        ("client/components/Alpha.vue", COMPONENT.to_string()),
+        ("client/components/Bravo.vue", COMPONENT.to_string()),
+        (
+            "client/components/content/ProseH2.vue",
+            COMPONENT.to_string(),
+        ),
+        (
+            "client/components/forms/import/Picker.vue",
+            COMPONENT.to_string(),
+        ),
+        ("client/components/Editor.client.vue", COMPONENT.to_string()),
+        (
+            "client/plugins/setup.ts",
+            "import Alpha from '../components/Alpha.vue'\n".to_string(),
+        ),
+    ];
+    let dir = unused_repo("unused-vue-auto-registered", &files);
+    let output = run_in(&["unused"], &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    let listed = text(&output);
+    assert!(!listed.contains("component"), "{listed}");
+    let warning = String::from_utf8_lossy(&output.stderr);
+    assert!(warning.contains("1 of 7"), "{warning}");
+    assert!(output.status.success());
+}
+
 #[test]
 fn unused_lists_vue_components_nothing_refers_to() {
     for (label, files, expected) in [
@@ -5943,7 +5996,30 @@ fn unused_lists_vue_components_nothing_refers_to() {
             ],
             vec!["app/SharpOld.php:2-4 class SharpOld"],
         ),
+        (
+            "what follows a dot is not the name",
+            vec![
+                ("resources/js/components/Old.client.vue", COMPONENT),
+                ("resources/js/components/Used.client.vue", COMPONENT),
+                (
+                    "resources/js/use.ts",
+                    "import Used from './components/Used.client.vue'\n",
+                ),
+            ],
+            vec!["resources/js/components/Old.client.vue:1-7 component Old"],
+        ),
+        (
+            "a bracketed route is never listed",
+            vec![
+                ("resources/js/pages/[slug].vue", COMPONENT),
+                ("resources/js/pages/forms/[id]/index.vue", COMPONENT),
+                ("resources/js/pages/[...all].vue", COMPONENT),
+            ],
+            vec![],
+        ),
     ] {
+        let mut files = files;
+        files.extend(EXPLICITLY_IMPORTED);
         let dir = vue_repo("unused-vue-listed", &files);
         let output = run_in(&["unused"], &dir);
         let listed = text(&output)
@@ -5953,6 +6029,10 @@ fn unused_lists_vue_components_nothing_refers_to() {
             .collect::<Vec<_>>();
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(listed, expected, "{label}");
+        let header = text(&output).lines().next().unwrap_or_default().to_string();
+        if expected.iter().all(|line| line.contains(" component ")) && !expected.is_empty() {
+            assert!(header.contains(": 1 components, "), "{label}: {header}");
+        }
     }
 }
 
@@ -6095,6 +6175,8 @@ fn unused_leaves_vue_components_alone_when_something_may_use_them() {
         ),
         ("names itself", vec![("js/OldCard.vue", own_name)]),
     ] {
+        let mut files = files;
+        files.extend(EXPLICITLY_IMPORTED);
         let dir = vue_repo("unused-vue-quiet", &files);
         let output = run_in(&["unused"], &dir);
         let listed = text(&output)
@@ -6117,6 +6199,10 @@ fn scan_marks_markup_inside_an_unused_vue_component() {
         ],
     );
     write(&dir, "app.ts", "import Pager from './Pager.vue'\n");
+    for (file, contents) in EXPLICITLY_IMPORTED {
+        std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+        write(&dir, file, contents);
+    }
     git(&dir, &["init", "-q", "-b", "main"]);
     git(&dir, &["add", "-A"]);
     let plain = text(&run_in(&["scan"], &dir));

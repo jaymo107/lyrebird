@@ -456,16 +456,18 @@ const MOST_INTERPOLATED: usize = 200;
 pub fn declarations(path: &str, _root: Node, source: &[u8]) -> Declarations {
     let text = String::from_utf8_lossy(source);
     let mut found = Declarations::default();
-    if path.ends_with(".vue") {
-        found.classes.push(component(path, &text));
+    let name = component_name(path);
+    // `[slug].vue` is a route parameter, which the router fills in and nothing names.
+    if path.ends_with(".vue") && !name.contains('[') {
+        found.classes.push(component(name, &text));
     }
+    found.imported = imported_by_file_name(&text);
     found.loaded = loaded_folders(path, &text);
     found.built = built_words(&text);
     found
 }
 
-fn component(path: &str, text: &str) -> DeclaredClass {
-    let name = component_name(path);
+fn component(name: String, text: &str) -> DeclaredClass {
     DeclaredClass {
         full_name: name.clone(),
         listable: Some(("component", (1, text.lines().count().max(1)))),
@@ -475,15 +477,29 @@ fn component(path: &str, text: &str) -> DeclaredClass {
     }
 }
 
-/// The file's name, or its folder's for `index.vue`.
+/// The file's name up to its first dot, as `Editor` for `Editor.client.vue`, or its folder's for
+/// `index.vue`.
 fn component_name(path: &str) -> String {
     let mut parts = path.rsplit('/');
     let file = parts.next().unwrap_or_default();
-    let stem = file.strip_suffix(".vue").unwrap_or(file);
+    let stem = file.split('.').next().unwrap_or(file);
     match (stem, parts.next()) {
         ("index", Some(folder)) if !folder.is_empty() => folder.to_string(),
         _ => stem.to_string(),
     }
+}
+
+/// The components a file names by their file, as in `import Card from './Card.vue'`.
+fn imported_by_file_name(text: &str) -> Vec<String> {
+    text.match_indices(".vue")
+        .filter(|(at, _)| text[at + 4..].starts_with(['\'', '"', '`']))
+        .map(|(at, _)| {
+            let start = text[..at]
+                .rfind(['\'', '"', '`'])
+                .map_or(0, |quote| quote + 1);
+            component_name(&text[start..at + 4])
+        })
+        .collect()
 }
 
 fn loaded_folders(path: &str, text: &str) -> Vec<String> {
