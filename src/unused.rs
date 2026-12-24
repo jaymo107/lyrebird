@@ -320,16 +320,31 @@ fn under_any(path: &str, folders: &HashSet<String>) -> bool {
         .any(|folder| own.contains(&format!("/{folder}/")))
 }
 
-/// The modules scripts import, as the files they reach and the files they read as a whole.
+/// The modules scripts import, as the files they reach and the files they read as a whole. A file
+/// read as a whole reads everything behind its `export *` too.
 fn imported_modules(sources: &[(String, String)]) -> (Modules, Modules) {
     let (mut reached, mut whole) = (Modules::default(), Modules::default());
+    let mut forwards = Vec::new();
     for (importer, specifier) in sources {
-        match specifier.strip_prefix(language::WHOLE) {
-            Some(specifier) => whole.add(importer, specifier),
-            None => reached.add(importer, specifier),
+        if let Some(specifier) = specifier.strip_prefix(language::WHOLE) {
+            whole.add(importer, specifier);
+        } else if let Some(specifier) = specifier.strip_prefix(language::FORWARD) {
+            forwards.push((importer, specifier));
+        } else {
+            reached.add(importer, specifier);
         }
     }
-    (reached, whole)
+    loop {
+        let known = whole.len();
+        for (importer, specifier) in &forwards {
+            if whole.has(importer) {
+                whole.add(importer, specifier);
+            }
+        }
+        if whole.len() == known {
+            return (reached, whole);
+        }
+    }
 }
 
 /// Files that scripts import, as paths from the repository without their extension.
@@ -350,6 +365,10 @@ impl Modules {
         } else if let Some((_, tail)) = specifier.split_once('/') {
             self.tails.insert(tail.trim_end_matches('/').to_string());
         }
+    }
+
+    fn len(&self) -> usize {
+        self.exact.len() + self.tails.len()
     }
 
     fn has(&self, path: &str) -> bool {
