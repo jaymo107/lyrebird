@@ -114,6 +114,15 @@ pub struct Language {
     /// What passes on another file's names when it has a `source`.
     pub reexports: &'static [&'static str],
     pub closures: &'static [&'static str],
+    /// A `switch` and its cases, and the `if` and `else` pieces of a chain of them.
+    pub switches: &'static [&'static str],
+    pub cases: &'static [&'static str],
+    pub ifs: &'static [&'static str],
+    pub elses: &'static [&'static str],
+    /// Statements after which control does not fall into the next case.
+    pub exits: &'static [&'static str],
+    /// Names that stand for one fixed value, such as `Status::OPEN`.
+    pub constants: &'static [&'static str],
     pub called: &'static [ChildOf],
     pub named_by: &'static [ChildOf],
     /// What gives variables a value, with the field that names them.
@@ -259,6 +268,12 @@ fn php() -> Language {
         expressions: &["expression_statement"],
         reexports: &[],
         closures: &["anonymous_function"],
+        switches: &["switch_statement"],
+        cases: &["case_statement"],
+        ifs: &["if_statement", "else_if_clause"],
+        elses: &["else_clause"],
+        exits: &["break_statement", "return_statement", "continue_statement"],
+        constants: &["class_constant_access_expression"],
         called: &[],
         named_by: &[],
         assigns: &[
@@ -333,6 +348,17 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
         expressions: &["expression_statement"],
         reexports: &["export_statement"],
         closures: &[],
+        switches: &["switch_statement"],
+        cases: &["switch_case"],
+        ifs: &["if_statement"],
+        elses: &["else_clause"],
+        exits: &[
+            "break_statement",
+            "return_statement",
+            "throw_statement",
+            "continue_statement",
+        ],
+        constants: &[],
         called: &[
             ("call_expression", "function"),
             ("new_expression", "constructor"),

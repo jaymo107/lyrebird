@@ -1,4 +1,4 @@
-use crate::unit::{Block, Function, Returns, Statement, fold};
+use crate::unit::{Block, Branches, Function, Returns, Statement, fold};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -19,6 +19,9 @@ const CALL_LINES: usize = 1;
 const CHECKED_CALL_LINES: usize = 5;
 const FUNCTION_REMAINS_LINES: usize = 3;
 const SMALL_COPY_LINES: usize = 3;
+const LOOKUP_LINES: usize = 3;
+// A lookup that saves less is a switch that reads as well as the map (measured on public projects).
+const LEAST_LOOKUP_SAVING: usize = 3;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -28,6 +31,7 @@ pub enum Kind {
     Elements,
     Siblings,
     Components,
+    Branches,
 }
 
 impl Kind {
@@ -38,6 +42,7 @@ impl Kind {
             Kind::Elements => "elements",
             Kind::Siblings => "siblings",
             Kind::Components => "components",
+            Kind::Branches => "branches",
         }
     }
 
@@ -787,6 +792,40 @@ pub fn new_function_lines(run: &[Statement], copies: usize) -> usize {
     NEW_FUNCTION_LINES + copies * call
 }
 
+/// Lines saved by one map entry per arm and a lookup in place of the branches, which keep their default.
+pub fn lookup_saving(span: usize, default_lines: usize, arms: usize) -> usize {
+    span.saturating_sub(default_lines + arms + LOOKUP_LINES)
+}
+
+/// A group per lookup that saves enough lines, with one member for each arm.
+pub fn branch_groups(found: &[Branches], files: &[String]) -> Vec<Group> {
+    found
+        .iter()
+        .filter_map(|branches| {
+            let span = branches.span.1 - branches.span.0 + 1;
+            let saved = lookup_saving(span, branches.default_lines, branches.arms.len());
+            if saved < LEAST_LOOKUP_SAVING {
+                return None;
+            }
+            let members = branches
+                .arms
+                .iter()
+                .map(|(lines, bytes)| Member {
+                    path: files[branches.file].clone(),
+                    start: lines.0,
+                    end: lines.1,
+                    name: branches.function.clone(),
+                    bytes: *bytes,
+                    unused: false,
+                })
+                .collect();
+            let mut group = group(Kind::Branches, Tier::Exact, 1.0, f64::MAX, 0, members);
+            group.removable = saved;
+            Some(group)
+        })
+        .collect()
+}
+
 fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Option<Group> {
     let tokens = same[0].tokens;
     let needed = if same[0].by_names && tokens < SAME_SHAPE_TOKENS {
@@ -865,6 +904,13 @@ mod proofs {
         kani::assume((0.0..=1.0).contains(&similarity));
         let [a, b, c] = lengths;
         assert!(saved_lines(&lengths, similarity, kani::any()) <= a + b + c - a.max(b).max(c));
+    }
+
+    #[kani::proof]
+    fn lookup_saving_never_exceeds_the_span() {
+        let (span, default_lines, arms): (usize, usize, usize) = kani::any();
+        kani::assume(span <= 100_000 && default_lines <= 100_000 && arms <= 100_000);
+        assert!(lookup_saving(span, default_lines, arms) <= span);
     }
 
     #[kani::proof]
