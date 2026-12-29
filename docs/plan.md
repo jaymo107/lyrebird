@@ -237,7 +237,7 @@ One binary, used everywhere: by hand, by agents, on a cron, in CI.
 
 Matching rules:
 
-1. **Functions.** Runs of 8 shape tokens and 5 name tokens, each weighted log2(1 + functions / functions containing it). Match when shared weight >= 20 x log2(1 + functions) and either view's overlap >= 0.5.
+1. **Functions.** Runs of 8 shape tokens and 5 name tokens, each weighted log2(1 + functions / functions containing it). Match when shared weight >= 15 x log2(1 + functions) and either view's overlap >= 0.5.
 2. **Contained** (`check` only). Shared weight / smaller function's weight >= 0.7.
    **Strictness.** `--level exact|similar|related`, default `similar`. Each level includes the ones before it. `exact`: same shape, only names or values differ (statement runs qualify). `similar`: the limits above. `related`: 0.3 and 0.5, labelled as weaker, ordered by shared evidence, listed last. The output always says how many more groups the next level would add, so nothing is hidden silently. `--fail` uses the chosen level.
 3. **Single-statement bodies** match on the names view only. Copies with the same names and values and 20+ tokens are exact without the rarity floor, which grows with the project and dropped them, or left them as statement runs. Values include keywords such as `true` and `int`.
