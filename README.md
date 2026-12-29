@@ -149,6 +149,18 @@ The check is generous on purpose. A mention in any file Git tracks or would add 
 
 `scan` uses the same check, unless you pass `--no-unused`. When a PHP function, a TypeScript or JavaScript export or a Vue component in a group is one of these, its line ends in `(unused)` and the group gets one line, `nothing in this repo refers to 1 of 2: delete those, don't merge`, because merging code nobody calls is wasted work. Those copies count as deleted, so the group's `~N removable` is their lines plus what merging the rest would save, and the groups are ranked again. It adds nothing for items marked `(may be called from outside)` or in a library, and it is skipped outside Git and when no group holds PHP, TypeScript, JavaScript or Vue. It reads the repository a second time, while the matching runs, and parses the `vendor/` packages your classes build on, so a default `scan` takes 1.1 to 1.9 times as long as with `--no-unused` without `vendor/`, and up to about 3 times with it. Use `--no-unused` where that matters.
 
+After the items, `unused` lists parameters that every call in the repository fills the same way:
+
+```
+# 2 parameters get the same value from every call in this repo: use it inside and drop the parameter.
+app/SyncAdapters/Traits/RetriesTransientHttpErrors.php:30-56 RetriesTransientHttpErrors::withTransientRetry $times never passed (28 calls)
+packages/hoppscotch-common/src/newstore/collections.ts:269-287 createComparator key always "name" (10 calls)
+```
+
+`never passed` is a parameter with a default that no call overrides; `always 'GBP'` is a fixed value (a literal, `true`, `null`, a negative number, `Currency::GBP`) that three or more calls all pass. The edit is to use the value inside the function and drop the parameter, and often the branch it guarded. The items above are not changed by this, and nothing about it appears in `scan`.
+
+A function is checked only when its name is declared once, is called at least twice, and **every place its name is written is a call Lyrebird read** (or an import of it): a callback passed by name, a string, a Blade or Vue template, a test (`tests/` and `.test.` files are read only as text), a generated file or a property spelt the same each leave it alone. Also left alone: calls with a spread, a named argument or more arguments than parameters, values that are computed (`"GBP $x"`, `self::CODE`) or longer than 40 bytes, constructors, overrides, interface and abstract methods, overloads, anything a file builds by name, a method an installed framework calls (the same `vendor/` reading as above), libraries and published packages, and a parameter name that four or more functions share (a project convention such as a transaction handle). Calls to a different function with the same name are not told apart. `--json` has the same list under `parameters`; `value` is `null` for `never passed`. Measured, on 30 sampled hits from 8 public projects, 29 were worth acting on; on 30 from 5 others, 25; on 12 hits from 5 more, 11 (AI judge, same bar as the benchmark labels). See [docs/plan.md](docs/plan.md#unused-code).
+
 `--budget`, `--all` and `--json` work as for `scan`.
 
 ### Did it go down?
@@ -405,6 +417,8 @@ flowchart TD
     W -->|yes| E["Drop exports that are in generated files,<br/>in files no script imports,<br/>or in published packages (one warning)"]
     E --> L["List the rest, saying if one may be<br/>called from outside"]
     W -->|no| K["Leave it out"]
+    C --> P{"A function declared once, called at least twice,<br/>every mention a call it read or an import,<br/>one argument the same fixed value in every call<br/>(three or more calls) or a default no call overrides?"}
+    P -->|yes| Q["List the parameter after the items:<br/>use the value inside and drop it"]
 ```
 
 ### `compare`

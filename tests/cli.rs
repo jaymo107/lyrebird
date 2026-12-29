@@ -7287,3 +7287,36 @@ fn unused_parameters_follow_the_budget_and_sort_by_calls() {
         );
     }
 }
+
+#[test]
+fn unused_leaves_alone_a_parameter_name_that_many_functions_share() {
+    let function = |php: bool, at: usize| match php {
+        true => format!(
+            "function f{at}($x, $meta = null)\n{{\n    return $x;\n}}\n\nf{at}(1);\nf{at}(2);\n"
+        ),
+        false => format!(
+            "function f{at}(x: number, meta = null) {{\n  return x;\n}}\n\nf{at}(1);\nf{at}(2);\n"
+        ),
+    };
+    for php in [true, false] {
+        for (functions, listed) in [(3, 3), (4, 0)] {
+            let all: String = (0..functions).map(|at| function(php, at)).collect();
+            let (path, source) = match php {
+                true => ("app/all.php", format!("<?php\n\n{all}")),
+                false => ("src/all.ts", all),
+            };
+            let mut files = vec![(path, source)];
+            if !php {
+                files.push(("package.json", "{\"private\": true}\n".to_string()));
+            }
+            let dir = unused_repo("parameter-convention", &files);
+            let found = parameters_of(&dir);
+            std::fs::remove_dir_all(dir).unwrap();
+            assert_eq!(
+                found.len(),
+                listed,
+                "php: {php}, {functions} functions: {found:?}"
+            );
+        }
+    }
+}

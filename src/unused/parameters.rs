@@ -22,6 +22,10 @@ pub struct SameValue {
 /// Two calls that pass the same value are more often a coincidence than a fixed choice.
 const ALWAYS_AT_LEAST: usize = 3;
 
+/// A parameter name that this many functions leave unused or fixed is a convention of the project
+/// (a transaction handle passed along, a clock): taking it out of one function breaks the pattern.
+const CONVENTION_AT_LEAST: usize = 4;
+
 /// What every call passes in a position, if they all agree: `Some(None)` is nothing at all.
 fn agreed(calls: &language::Calls, at: usize, parameter: &Parameter) -> Option<Option<String>> {
     let position = calls.positions.get(at);
@@ -103,6 +107,11 @@ pub fn same_values(
             });
         }
     }
+    let mut shared: HashMap<String, usize> = HashMap::new();
+    for hit in &found {
+        *shared.entry(key(&hit.parameter)).or_default() += 1;
+    }
+    found.retain(|hit| shared[&key(&hit.parameter)] < CONVENTION_AT_LEAST);
     found.sort_by(|a, b| {
         b.calls
             .cmp(&a.calls)
