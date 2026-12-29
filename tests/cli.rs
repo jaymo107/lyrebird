@@ -6726,3 +6726,597 @@ fn scan_marks_an_unused_typescript_export() {
     assert!(line("src/dead.ts").ends_with("(unused)"), "{plain}");
     assert!(!line("src/live.ts").contains("(unused)"), "{plain}");
 }
+
+type Files = &'static [(&'static str, &'static str)];
+
+/// `price` with a defaulted second parameter, in a file of its own, and a `checkout` that calls it
+/// once for each of `calls`.
+fn parameter_repo(name: &str, php: bool, calls: &[&str], files: Files) -> std::path::PathBuf {
+    let called = |indent: &str| -> String {
+        calls
+            .iter()
+            .map(|args| format!("{indent}price({args}),\n"))
+            .collect()
+    };
+    let mut all: Vec<(&str, String)> = match php {
+        true => vec![
+            (
+                "app/money.php",
+                "<?php\n\nfunction price($amount, $currency = 'GBP')\n{\n    return $amount;\n}\n"
+                    .to_string(),
+            ),
+            (
+                "app/shop.php",
+                format!(
+                    "<?php\n\nfunction checkout()\n{{\n    return [\n{}    ];\n}}\n",
+                    called("        ")
+                ),
+            ),
+        ],
+        false => vec![
+            ("package.json", "{\"private\": true}\n".to_string()),
+            (
+                "src/money.ts",
+                "export function price(amount: number, currency = 'GBP') {\n  return amount;\n}\n"
+                    .to_string(),
+            ),
+            (
+                "src/shop.ts",
+                format!(
+                    "import {{ price }} from './money';\n\nexport function checkout() {{\n  return [\n{}  ];\n}}\n",
+                    called("    ")
+                ),
+            ),
+        ],
+    };
+    all.extend(files.iter().map(|(path, text)| (*path, text.to_string())));
+    unused_repo(name, &all)
+}
+
+fn parameters_of(dir: &std::path::Path) -> Vec<Value> {
+    let output = run_in(&["unused", "--json"], dir);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_str(&text(&output)).unwrap();
+    report["parameters"].as_array().unwrap().clone()
+}
+
+#[test]
+fn unused_lists_a_parameter_every_call_fills_the_same_way() {
+    let cases: [(&[&str], &str, Value); 5] = [
+        (&["1", "2"], "never passed (2 calls)", Value::Null),
+        (
+            &["1, 'EUR'", "2, 'EUR'", "3, 'EUR'"],
+            "always 'EUR' (3 calls)",
+            serde_json::json!("'EUR'"),
+        ),
+        (
+            &["1, true", "2, true", "3, true"],
+            "always true (3 calls)",
+            serde_json::json!("true"),
+        ),
+        (
+            &["1, null", "2, null", "3, null"],
+            "always null (3 calls)",
+            serde_json::json!("null"),
+        ),
+        (
+            &["1, -1", "2, -1", "3, -1"],
+            "always -1 (3 calls)",
+            serde_json::json!("-1"),
+        ),
+    ];
+    for php in [true, false] {
+        let (path, lines, parameter) = match php {
+            true => ("app/money.php", (3, 6), "$currency"),
+            false => ("src/money.ts", (1, 3), "currency"),
+        };
+        for (number, (calls, tail, value)) in cases.iter().enumerate() {
+            let dir = parameter_repo(&format!("parameter-{php}-{number}"), php, calls, &[]);
+            let output = run_in(&["unused"], &dir);
+            let found = parameters_of(&dir);
+            std::fs::remove_dir_all(dir).unwrap();
+            let report = text(&output);
+            let line = format!("{path}:{}-{} price {parameter} {tail}", lines.0, lines.1);
+            assert!(
+                report.contains("# 1 parameter gets the same value from every call in this repo: use it inside and drop the parameter.\n"),
+                "{report}"
+            );
+            assert_eq!(
+                report
+                    .lines()
+                    .filter(|l| l.contains(" price "))
+                    .collect::<Vec<_>>(),
+                [line.as_str()],
+                "{report}"
+            );
+            assert_eq!(
+                found,
+                [serde_json::json!({
+                    "path": path, "name": "price", "start": lines.0, "end": lines.1,
+                    "parameter": parameter, "value": value, "calls": calls.len()
+                })]
+            );
+        }
+    }
+}
+
+#[test]
+fn unused_lists_a_class_constant_every_call_passes() {
+    let dir = parameter_repo(
+        "parameter-constant",
+        true,
+        &["1, Currency::GBP", "2, Currency::GBP", "3, Currency::GBP"],
+        &[],
+    );
+    let found = parameters_of(&dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(found[0]["value"], "Currency::GBP");
+}
+
+struct Quiet {
+    label: &'static str,
+    php: &'static [&'static str],
+    ts: &'static [&'static str],
+    php_files: Files,
+    ts_files: Files,
+}
+
+const SAME: &[&str] = &["1", "2"];
+const EUR: &[&str] = &["1, 'EUR'", "2, 'EUR'", "3, 'EUR'"];
+
+const QUIET: [Quiet; 18] = [
+    Quiet {
+        label: "two calls pass the same value",
+        php: &["1, 'EUR'", "2, 'EUR'"],
+        ts: &["1, 'EUR'", "2, 'EUR'"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "a third call passes another value",
+        php: &["1, 'EUR'", "2, 'EUR'", "3, 'USD'"],
+        ts: &["1, 'EUR'", "2, 'EUR'", "3, 'USD'"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "one call",
+        php: &["1"],
+        ts: &["1"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "one call omits it and another passes the default",
+        php: &["1", "2, 'GBP'"],
+        ts: &["1", "2, 'GBP'"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "a variable",
+        php: &["1, $c", "2, $c"],
+        ts: &["1, c", "2, c"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "an interpolated string",
+        php: &["1, \"GBP $c\"", "2, \"GBP $c\""],
+        ts: &["1, `GBP ${c}`", "2, `GBP ${c}`"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "a literal longer than 40 bytes",
+        php: &[
+            "1, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+            "2, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+        ],
+        ts: &[
+            "1, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+            "2, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+        ],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "more arguments than parameters",
+        php: &["1, 'EUR', 5", "2, 'EUR', 5"],
+        ts: &["1, 'EUR', 5", "2, 'EUR', 5"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "a spread or a first-class callable",
+        php: &["...$args", "..."],
+        ts: &["...args", "...args"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "a named argument",
+        php: &["1, currency: 'EUR'", "2, currency: 'EUR'"],
+        ts: &["1, { currency: 'EUR' }", "2, { currency: 'EUR' }"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "a constant that means another value in each class",
+        php: &["1, self::CODE", "2, self::CODE"],
+        ts: &["1, this.code", "2, this.code"],
+        php_files: &[],
+        ts_files: &[],
+    },
+    Quiet {
+        label: "a callback by name",
+        php: SAME,
+        ts: SAME,
+        php_files: &[("app/map.php", "<?php\n\narray_map('price', [1]);\n")],
+        ts_files: &[(
+            "src/map.ts",
+            "import { price } from './money';\n[1].map(price);\n",
+        )],
+    },
+    Quiet {
+        label: "a template that calls it",
+        php: EUR,
+        ts: EUR,
+        php_files: &[("resources/views/cart.blade.php", "{{ price(1, 'USD') }}\n")],
+        ts_files: &[(
+            "src/Cart.vue",
+            "<template><p>{{ price(1, 'USD') }}</p></template>\n",
+        )],
+    },
+    Quiet {
+        label: "a test that calls it",
+        php: EUR,
+        ts: EUR,
+        php_files: &[("tests/ShopTest.php", "<?php\n\nprice(1, 'USD');\n")],
+        ts_files: &[(
+            "src/shop.test.ts",
+            "import { price } from './money';\nprice(1, 'USD');\n",
+        )],
+    },
+    Quiet {
+        label: "a generated file that calls it",
+        php: EUR,
+        ts: EUR,
+        php_files: &[("app/Gen.php", "<?php\n// @generated\nprice(1, 'USD');\n")],
+        ts_files: &[(
+            "src/gen.ts",
+            "// @generated\nimport { price } from './money';\nprice(1, 'USD');\n",
+        )],
+    },
+    Quiet {
+        label: "a name it is called by as a string",
+        php: SAME,
+        ts: SAME,
+        php_files: &[("app/dyn.php", "<?php\n\n$name = 'price';\n$name(1);\n")],
+        ts_files: &[("src/dyn.ts", "export const name = 'price';\n")],
+    },
+    Quiet {
+        label: "a property spelt like it",
+        php: SAME,
+        ts: SAME,
+        php_files: &[("resources/views/item.blade.php", "{{ $item->price }}\n")],
+        ts_files: &[(
+            "src/item.ts",
+            "export const shown = (item: { price: number }) => item.price;\n",
+        )],
+    },
+    Quiet {
+        label: "a library",
+        php: SAME,
+        ts: SAME,
+        php_files: &[(
+            "composer.json",
+            "{\"name\": \"acme/money\", \"type\": \"library\"}\n",
+        )],
+        ts_files: &[(
+            "package.json",
+            "{\"name\": \"money\", \"module\": \"src/money.ts\"}\n",
+        )],
+    },
+];
+
+#[test]
+fn unused_leaves_a_parameter_alone_when_a_caller_differs_or_is_unseen() {
+    for case in &QUIET {
+        for php in [true, false] {
+            let (calls, files) = match php {
+                true => (case.php, case.php_files),
+                false => (case.ts, case.ts_files),
+            };
+            let dir = parameter_repo("parameter-quiet", php, calls, files);
+            let found = parameters_of(&dir);
+            let report = text(&run_in(&["unused"], &dir));
+            std::fs::remove_dir_all(dir).unwrap();
+            assert!(
+                found.is_empty() && !report.contains("same value"),
+                "{} (php: {php}): {found:?}\n{report}",
+                case.label
+            );
+        }
+    }
+}
+
+#[test]
+fn unused_leaves_overrides_and_declarations_without_bodies_alone() {
+    let cases: [(&str, Files, Files); 4] = [
+        (
+            "an interface and its class",
+            &[
+                (
+                    "app/Priced.php",
+                    "<?php\n\ninterface Priced\n{\n    public function price($amount, $currency = 'GBP');\n}\n",
+                ),
+                (
+                    "app/Money.php",
+                    "<?php\n\nclass Money implements Priced\n{\n    public function price($amount, $currency = 'GBP')\n    {\n        return $amount;\n    }\n}\n",
+                ),
+            ],
+            &[(
+                "src/Money.ts",
+                "export interface Priced {\n  price(amount: number, currency?: string): number;\n}\n",
+            )],
+        ),
+        (
+            "an abstract method",
+            &[
+                (
+                    "app/Base.php",
+                    "<?php\n\nabstract class Base\n{\n    abstract public function price($amount, $currency = 'GBP');\n}\n",
+                ),
+                (
+                    "app/Money.php",
+                    "<?php\n\nclass Money extends Base\n{\n    public function price($amount, $currency = 'GBP')\n    {\n        return $amount;\n    }\n}\n",
+                ),
+            ],
+            &[(
+                "src/Base.ts",
+                "export abstract class Base {\n  abstract price(amount: number, currency?: string): number;\n}\n",
+            )],
+        ),
+        (
+            "an override",
+            &[
+                (
+                    "app/Base.php",
+                    "<?php\n\nclass Base\n{\n    public function price($amount, $currency = 'GBP')\n    {\n        return $amount;\n    }\n}\n",
+                ),
+                (
+                    "app/Money.php",
+                    "<?php\n\nclass Money extends Base\n{\n    public function price($amount, $currency = 'GBP')\n    {\n        return $amount + 1;\n    }\n}\n",
+                ),
+            ],
+            &[(
+                "src/Base.ts",
+                "export class Base {\n  price(amount: number, currency = 'GBP') {\n    return amount;\n  }\n}\n",
+            )],
+        ),
+        (
+            "a trait and the class that uses it",
+            &[
+                (
+                    "app/Prices.php",
+                    "<?php\n\ntrait Prices\n{\n    public function price($amount, $currency = 'GBP')\n    {\n        return $amount;\n    }\n}\n",
+                ),
+                (
+                    "app/Money.php",
+                    "<?php\n\nclass Money\n{\n    use Prices;\n\n    public function price($amount, $currency = 'GBP')\n    {\n        return 1;\n    }\n}\n",
+                ),
+            ],
+            &[(
+                "src/overloaded.ts",
+                "export function price(amount: number): number;\nexport function price(amount: number, currency: string): number;\nexport function price(amount: number, currency = 'GBP') {\n  return amount;\n}\n",
+            )],
+        ),
+    ];
+    for (label, php_files, ts_files) in cases {
+        for php in [true, false] {
+            let files = match php {
+                true => php_files,
+                false => ts_files,
+            };
+            let dir = parameter_repo("parameter-bodiless", php, SAME, files);
+            let found = parameters_of(&dir);
+            std::fs::remove_dir_all(dir).unwrap();
+            assert!(found.is_empty(), "{label} (php: {php}): {found:?}");
+        }
+    }
+}
+
+#[test]
+fn unused_leaves_constructors_and_promoted_parameters_alone() {
+    let php: Files = &[(
+        "app/Cart.php",
+        "<?php\n\nclass Cart\n{\n    public function __construct(private string $currency = 'GBP')\n    {\n    }\n}\n\nfunction open()\n{\n    return [new Cart(), new Cart()];\n}\n",
+    )];
+    let ts: Files = &[(
+        "src/Cart.ts",
+        "export class Cart {\n  constructor(private currency = 'GBP') {}\n}\n\nexport const open = () => [new Cart(), new Cart()];\n",
+    )];
+    for (isphp, files) in [(true, php), (false, ts)] {
+        let dir = parameter_repo("parameter-constructor", isphp, EUR, files);
+        let found = parameters_of(&dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        let names: Vec<&str> = found
+            .iter()
+            .map(|found| found["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["price"], "{found:?}");
+    }
+}
+
+#[test]
+fn unused_counts_this_self_static_and_nullsafe_calls() {
+    let php = "<?php\n\nclass Money\n{\n    public function price($amount, $currency = 'GBP')\n    {\n        return $amount;\n    }\n\n    public function all($other)\n    {\n        return [$this->price(1), static::price(2), self::price(3), $other?->price(4)];\n    }\n}\n";
+    let ts = "export class Money {\n  price(amount: number, currency = 'GBP') {\n    return amount;\n  }\n\n  all(other?: Money) {\n    return [this.price(1), other?.price(2), this.price(3)];\n  }\n}\n";
+    for (isphp, path, source, name, calls) in [
+        (true, "app/Money.php", php, "Money::price", 4),
+        (false, "src/Money.ts", ts, "price", 3),
+    ] {
+        let mut files = vec![(path, source.to_string())];
+        if !isphp {
+            files.push(("package.json", "{\"private\": true}\n".to_string()));
+        }
+        let dir = unused_repo("parameter-receivers", &files);
+        let found = parameters_of(&dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0]["name"], name);
+        assert_eq!(found[0]["calls"], calls);
+    }
+}
+
+#[test]
+fn unused_leaves_a_method_the_installed_framework_calls_alone() {
+    let dir = unused_repo_of_methods(
+        "parameter-framework",
+        &with_framework(vec![
+            (
+                "app/BaseModel.php",
+                class(
+                    "use Illuminate\\Database\\Eloquent\\Model;\n\nclass BaseModel extends Model",
+                    &[],
+                ),
+            ),
+            (
+                "app/Order.php",
+                class(
+                    "class Order extends BaseModel",
+                    &[
+                        method("public function resolveRouteBinding($value, $field = null)"),
+                        method("public function recount($count, $step = 1)"),
+                    ],
+                ),
+            ),
+            (
+                "app/shop.php",
+                "<?php\n\nfunction shop(Order $order)\n{\n    $order->resolveRouteBinding(1);\n    $order->resolveRouteBinding(2);\n    $order->recount(1);\n    $order->recount(2);\n}\n".to_string(),
+            ),
+        ]),
+    );
+    let found = parameters_of(&dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    let names: Vec<&str> = found
+        .iter()
+        .map(|found| found["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Order::recount"], "{found:?}");
+}
+
+#[test]
+fn unused_items_are_unchanged_by_the_parameter_check() {
+    for php in [true, false] {
+        let items = |calls: &[&str]| {
+            let dir = parameter_repo("parameter-items", php, calls, &[]);
+            let report: Value =
+                serde_json::from_str(&text(&run_in(&["unused", "--json"], &dir))).unwrap();
+            std::fs::remove_dir_all(dir).unwrap();
+            report["items"].clone()
+        };
+        assert_eq!(items(SAME), items(&["1, 'EUR'", "2, 'USD'"]), "php: {php}");
+    }
+}
+
+#[test]
+fn unused_leaves_an_export_alone_when_a_module_is_read_as_a_whole() {
+    let dir = parameter_repo(
+        "parameter-whole",
+        false,
+        SAME,
+        &[(
+            "src/all.ts",
+            "import * as money from './money';\nexport const every = Object.values(money);\n",
+        )],
+    );
+    let found = parameters_of(&dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn unused_parameters_follow_the_budget_and_sort_by_calls() {
+    let php = [
+        (
+            "app/money.php",
+            "<?php\n\nfunction tax($amount, $rate = 20)\n{\n    return $amount;\n}\n\nfunction price($amount, $currency = 'GBP')\n{\n    return $amount;\n}\n",
+        ),
+        (
+            "app/shop.php",
+            "<?php\n\nfunction checkout()\n{\n    tax(1);\n    tax(2);\n    price(1);\n    price(2);\n    price(3);\n    price(4);\n    price(5);\n}\n",
+        ),
+    ];
+    let ts = [
+        ("package.json", "{\"private\": true}\n"),
+        (
+            "src/money.ts",
+            "export function tax(amount: number, rate = 20) {\n  return amount;\n}\n\nexport function price(amount: number, currency = 'GBP') {\n  return amount;\n}\n",
+        ),
+        (
+            "src/shop.ts",
+            "import { price, tax } from './money';\n\nexport function checkout() {\n  tax(1);\n  tax(2);\n  price(1);\n  price(2);\n  price(3);\n  price(4);\n  price(5);\n}\n",
+        ),
+    ];
+    for (name, files) in [("php", php.to_vec()), ("ts", ts.to_vec())] {
+        let files: Vec<(&str, String)> = files
+            .into_iter()
+            .map(|(path, contents)| (path, contents.to_string()))
+            .collect();
+        let dir = unused_repo(&format!("parameter-budget-{name}"), &files);
+        let all = text(&run_in(&["unused"], &dir));
+        let order: Vec<&str> = all
+            .lines()
+            .filter(|line| line.contains("never passed"))
+            .map(|line| line.rsplit(" never passed ").next().unwrap())
+            .collect();
+        assert_eq!(order, ["(5 calls)", "(2 calls)"], "{all}");
+        let kept = all.find("(5 calls)").unwrap() + "(5 calls)\n".len();
+        let tight = text(&run_in(
+            &["unused", "--budget", &(kept + 240).to_string()],
+            &dir,
+        ));
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(tight.contains("(5 calls)"), "{tight}");
+        assert!(!tight.contains("(2 calls)"), "{tight}");
+        assert!(
+            tight.ends_with("# omitted 1 parameter; use --all or a larger --budget\n"),
+            "{tight}"
+        );
+    }
+}
+
+#[test]
+fn unused_leaves_alone_a_parameter_name_that_many_functions_share() {
+    let function = |php: bool, at: usize| match php {
+        true => format!(
+            "function f{at}($x, $meta = null)\n{{\n    return $x;\n}}\n\nf{at}(1);\nf{at}(2);\n"
+        ),
+        false => format!(
+            "function f{at}(x: number, meta = null) {{\n  return x;\n}}\n\nf{at}(1);\nf{at}(2);\n"
+        ),
+    };
+    for php in [true, false] {
+        for (functions, listed) in [(3, 3), (4, 0)] {
+            let all: String = (0..functions).map(|at| function(php, at)).collect();
+            let (path, source) = match php {
+                true => ("app/all.php", format!("<?php\n\n{all}")),
+                false => ("src/all.ts", all),
+            };
+            let mut files = vec![(path, source)];
+            if !php {
+                files.push(("package.json", "{\"private\": true}\n".to_string()));
+            }
+            let dir = unused_repo("parameter-convention", &files);
+            let found = parameters_of(&dir);
+            std::fs::remove_dir_all(dir).unwrap();
+            assert_eq!(
+                found.len(),
+                listed,
+                "php: {php}, {functions} functions: {found:?}"
+            );
+        }
+    }
+}

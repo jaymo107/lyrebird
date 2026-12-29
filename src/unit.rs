@@ -1,4 +1,4 @@
-use crate::language::{ChildOf, Declarations, Language};
+use crate::language::{ChildOf, Declarations, Language, parameters};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use tree_sitter::{Node, Parser};
@@ -131,21 +131,12 @@ pub fn parse(language: &Language, source: &[u8], file: usize) -> Parsed {
     parsed
 }
 
-pub fn declarations(language: &Language, path: &str, source: &[u8]) -> Option<Declarations> {
-    let find = language.declarations?;
-    let mut parser = Parser::new();
-    parser
-        .set_language(&language.grammar)
-        .expect("grammar matches the tree-sitter version");
-    let tree = parser.parse((language.prepare)(source), None)?;
-    Some(find(path, tree.root_node(), source))
-}
-
-/// `declarations`, then `blank_comments` from the same tree, so that a file is parsed once.
-pub fn declarations_and_blank(
+/// `with_calls` also reads the functions and calls, which only the repository's own files need.
+pub fn declarations(
     language: &Language,
     path: &str,
-    source: &mut [u8],
+    source: &[u8],
+    with_calls: bool,
 ) -> Option<Declarations> {
     let find = language.declarations?;
     let mut parser = Parser::new();
@@ -153,7 +144,30 @@ pub fn declarations_and_blank(
         .set_language(&language.grammar)
         .expect("grammar matches the tree-sitter version");
     let tree = parser.parse((language.prepare)(source), None)?;
-    let found = find(path, tree.root_node(), source);
+    let mut found = find(path, tree.root_node(), source);
+    if with_calls {
+        found.seen = parameters::read(language, tree.root_node(), source);
+    }
+    Some(found)
+}
+
+/// `declarations`, then `blank_comments` from the same tree, so that a file is parsed once.
+pub fn declarations_and_blank(
+    language: &Language,
+    path: &str,
+    source: &mut [u8],
+    with_calls: bool,
+) -> Option<Declarations> {
+    let find = language.declarations?;
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language.grammar)
+        .expect("grammar matches the tree-sitter version");
+    let tree = parser.parse((language.prepare)(source), None)?;
+    let mut found = find(path, tree.root_node(), source);
+    if with_calls {
+        found.seen = parameters::read(language, tree.root_node(), source);
+    }
     blank(language, tree.root_node(), source);
     Some(found)
 }
