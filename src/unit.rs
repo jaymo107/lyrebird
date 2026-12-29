@@ -35,6 +35,8 @@ pub struct Statement {
     /// `shape` with the literal items of lists left out.
     pub loose: u64,
     pub names: u64,
+    /// Every literal and identifier it writes, which `shape` and `names` leave out.
+    pub values: u64,
 }
 
 pub struct Block {
@@ -324,6 +326,7 @@ fn block(
                 loose: fold(0, tokens.loose),
                 shape: fold(0, tokens.shape),
                 names: fold(0, tokens.names),
+                values: tokens.values,
             }
         })
         .collect();

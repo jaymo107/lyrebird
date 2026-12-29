@@ -18,6 +18,7 @@ const NEW_FUNCTION_LINES: usize = 4;
 const CALL_LINES: usize = 1;
 const CHECKED_CALL_LINES: usize = 5;
 const FUNCTION_REMAINS_LINES: usize = 3;
+const SMALL_COPY_LINES: usize = 3;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -147,6 +148,11 @@ pub struct Group {
 impl Group {
     pub fn worth_listing(&self) -> bool {
         self.apart.is_none() && self.saves_lines()
+    }
+
+    /// A run of statements that saves under a few lines per copy, and still touches every copy.
+    pub fn small_repeat(&self) -> bool {
+        self.kind == Kind::Statements && self.removable < SMALL_COPY_LINES * self.members.len()
     }
 
     pub fn saves_lines(&self) -> bool {
@@ -753,6 +759,12 @@ fn written(run: &Run, blocks: &[Block]) -> Option<u64> {
     })
 }
 
+/// Every literal and identifier a run writes.
+fn values(run: &Run, blocks: &[Block]) -> u64 {
+    let statements = &blocks[run.block].statements[run.first..run.first + run.length];
+    fold(0, statements.iter().map(|statement| statement.values))
+}
+
 /// Route tables and re-export lists share a shape and nothing else. Two copies that say the same
 /// thing are a repeat like any other.
 fn only_shaped_alike(mut copies: impl Iterator<Item = Option<u64>>) -> bool {
@@ -785,7 +797,7 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
     if same.len() < needed {
         return None;
     }
-    let mut found: Vec<(Member, Option<u64>)> = same
+    let mut found: Vec<(Member, Option<u64>, u64)> = same
         .iter()
         .map(|run| {
             let block = &blocks[run.block];
@@ -801,13 +813,14 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
                 bytes: (first.bytes.0, last.bytes.1),
                 unused: false,
             };
-            (member, written(run, blocks))
+            (member, written(run, blocks), values(run, blocks))
         })
         .collect();
-    found.sort_by(|(a, _), (b, _)| (&a.path, a.bytes).cmp(&(&b.path, b.bytes)));
-    found.dedup_by(|(next, _), (kept, _)| next.path == kept.path && next.bytes.0 < kept.bytes.1);
-    let shaped_alike = only_shaped_alike(found.iter().map(|(_, written)| *written));
-    let members: Vec<Member> = found.into_iter().map(|(member, _)| member).collect();
+    found.sort_by(|(a, ..), (b, ..)| (&a.path, a.bytes).cmp(&(&b.path, b.bytes)));
+    found.dedup_by(|(next, ..), (kept, ..)| next.path == kept.path && next.bytes.0 < kept.bytes.1);
+    let shaped_alike = only_shaped_alike(found.iter().map(|(_, written, _)| *written));
+    let identical = found.iter().all(|(.., value)| *value == found[0].2);
+    let members: Vec<Member> = found.into_iter().map(|(member, ..)| member).collect();
     if members.len() < needed {
         return None;
     }
@@ -818,7 +831,8 @@ fn run_group(kind: Kind, same: &[Run], blocks: &[Block], files: &[String]) -> Op
         false => new_function_lines(run, members.len()),
     };
     let mut group = group(kind, Tier::Exact, 1.0, f64::MAX, remains, members);
-    group.apart = shaped_alike.then_some(Apart::Declarations);
+    let small = group.small_repeat() && !identical;
+    group.apart = (shaped_alike || small).then_some(Apart::Declarations);
     Some(group)
 }
 

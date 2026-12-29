@@ -221,7 +221,12 @@ fn groups_do_not_mostly_repeat_one_earlier_group() {
     for level in ["exact", "similar", "related"] {
         let report = scan_json(&["--level", level]);
         let mut earlier: Vec<std::collections::HashSet<(String, u64)>> = Vec::new();
-        for group in report["groups"].as_array().unwrap() {
+        let listed = report["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|group| group["apart"].is_null() && group["removable"] != 0);
+        for group in listed {
             let lines: std::collections::HashSet<(String, u64)> = group["members"]
                 .as_array()
                 .unwrap()
@@ -5212,6 +5217,53 @@ fn typescript_pair(header: &str) -> Vec<(String, String)> {
     ]
 }
 
+const FRAMES: [&str; 10] = [
+    "if (items.length) { log(items); }",
+    "for (const x of items) { use(x); }",
+    "try { run(items); } catch (e) { fail(e); }",
+    "while (items.length > 9) { items.pop(); }",
+    "switch (items.length) { case 1: break; default: stop(); }",
+    "const copy = [...items].reverse();",
+    "const first = items.find((item) => item.id === 1);",
+    "if (!items) { throw new Error('none'); }",
+    "const sorted = items.sort((a, b) => a.id - b.id);",
+    "do { items.shift(); } while (items.length > 5);",
+];
+
+fn small_statement(n: usize, tag: &str) -> String {
+    match n % 8 {
+        0 => format!(
+            "const p{n} = count(items, \"{tag}\", {n}).filter((item) => item.kind === {n});"
+        ),
+        1 => format!(
+            "const p{n} = items.map((item) => item.size + {n}).reduce((sum, size) => sum + size, \"{tag}\".length);"
+        ),
+        2 => format!("if (items.length > {n}) {{ notify(items, \"{tag}\", {n}); }}"),
+        3 => format!("const p{n} = [items[0], items[{n}], \"{tag}\"].filter(Boolean).join(\",\");"),
+        4 => format!("for (const item of items) {{ total += item.cost * {n}; log(\"{tag}\"); }}"),
+        5 => format!("const p{n} = new Map(items.map((item) => [item.id, \"{tag}\"]));"),
+        6 => format!("const p{n} = await fetchAll(items, {{ tag: \"{tag}\", limit: {n} }});"),
+        _ => format!("while (items.length > {n}) {{ items.pop(); log(\"{tag}\"); }}"),
+    }
+}
+
+/// `copies` functions that share a run of `lines` statements and nothing else around it.
+fn small_runs(folder: &str, copies: usize, lines: usize, identical: bool) -> Vec<(String, String)> {
+    (0..copies)
+        .map(|copy| {
+            let tag = if identical { "same".to_string() } else { format!("t{copy}") };
+            let run: String = (0..lines)
+                .map(|n| format!("  {}\n", small_statement(n, &tag)))
+                .collect();
+            let (before, after) = (FRAMES[2 * copy], FRAMES[2 * copy + 1]);
+            (
+                format!("{folder}/s{copy}.ts"),
+                format!("export function {folder}{copy}(items: Item[]) {{\n  {before}\n{run}  {after}\n}}\n"),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn code_kept_apart_is_listed_only_with_all() {
     let steps = php_class("Users", &column_steps());
@@ -5323,7 +5375,7 @@ fn code_kept_apart_is_listed_only_with_all() {
             None,
         ),
         (
-            "routes-with-variables",
+            "small-routes-with-variables",
             two(
                 "routes/a.php",
                 "routes/b.php",
@@ -5332,7 +5384,7 @@ fn code_kept_apart_is_listed_only_with_all() {
                     route_file("team", "->name($request)"),
                 ],
             ),
-            None,
+            Some("declarations"),
         ),
         (
             "barrels",
@@ -5349,7 +5401,7 @@ fn code_kept_apart_is_listed_only_with_all() {
         let default = text(&run_in(&["scan"], &dir));
         let all = text(&run_in(&["scan", "--all"], &dir));
         std::fs::remove_dir_all(dir).unwrap();
-        let group = &report["groups"][0];
+        let group = report["groups"].as_array().unwrap().last().unwrap();
         assert_eq!(group["apart"].as_str(), apart, "{case}: {report}");
         let listed = |output: &str| output.contains("\n[1 ");
         assert!(listed(&all), "{case}: {all}");
@@ -5360,6 +5412,70 @@ fn code_kept_apart_is_listed_only_with_all() {
             assert!(default.contains("kept apart"), "{case}: {default}");
         }
     }
+}
+
+#[test]
+fn small_statement_runs_are_kept_apart_unless_identical() {
+    let cases = [
+        (
+            "few-lines",
+            small_runs("src", 3, 7, false),
+            Some("declarations"),
+        ),
+        (
+            "many-copies",
+            small_runs("src", 5, 4, false),
+            Some("declarations"),
+        ),
+        ("three-lines-each", small_runs("src", 3, 8, false), None),
+        ("identical", small_runs("src", 3, 7, true), None),
+    ];
+    for (case, files, apart) in cases {
+        let dir = temp_dir(&format!("small-runs-{case}"));
+        for (name, contents) in &files {
+            write_files(&dir, &[(name, contents.clone())]);
+        }
+        let report = scan_dir(&dir, &["--level", "exact"]);
+        let default = text(&run_in(&["scan", "--level", "exact"], &dir));
+        std::fs::remove_dir_all(dir).unwrap();
+        let group = &report["groups"][0];
+        assert_eq!(group["apart"].as_str(), apart, "{case}: {report}");
+        assert_eq!(
+            default.contains("\n[1 "),
+            apart.is_none(),
+            "{case}: {default}"
+        );
+    }
+}
+
+#[test]
+fn identical_small_runs_are_ranked_after_the_rest() {
+    let dir = temp_dir("small-identical-last");
+    let mut files = small_runs("a", 4, 6, true);
+    for copy in 0..2 {
+        let rows: String = (1..=5)
+            .map(|n| {
+                format!("  const v{n} = rows.filter((row) => row.flag === {n}).length * {copy};\n")
+            })
+            .collect();
+        files.push((
+            format!("pair/p{copy}.ts"),
+            format!("export function pair{copy}(rows: Row[]) {{\n{rows}  return v1;\n}}\n"),
+        ));
+    }
+    for (name, contents) in &files {
+        write_files(&dir, &[(name, contents.clone())]);
+    }
+    let report = scan_dir(&dir, &["--level", "exact"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    let kinds: Vec<&str> = report["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| group["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds.first(), Some(&"functions"), "{report}");
+    assert_eq!(kinds.last(), Some(&"statements"), "{report}");
 }
 
 #[test]

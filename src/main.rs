@@ -357,7 +357,7 @@ fn scan(
                 shared::price(group, &bodies, &mut sources)
             });
             let mut groups = component::combine(groups);
-            report::rank(&mut groups);
+            report::rank_listed(&mut groups);
             if let Some(only) = &only {
                 groups.retain(|group| group.members.iter().any(|member| under(&member.path, only)));
             }
@@ -388,7 +388,7 @@ fn scan(
         if let Some(unused) = unused {
             let items = unused.join().expect("the unused pass does not panic");
             report::mark_unused(&mut groups, &items);
-            report::rank(&mut groups);
+            report::rank_listed(&mut groups);
         }
         (groups, more)
     });
