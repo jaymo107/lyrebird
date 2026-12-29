@@ -492,6 +492,27 @@ fn deeply_nested_source_does_not_overflow_the_stack() {
 }
 
 #[test]
+fn small_copy_with_a_statement_removed_is_matched_as_a_function() {
+    let dir = temp_dir("small");
+    let body = |skipped: Option<usize>| -> String {
+        (0..4)
+            .filter(|index| Some(*index) != skipped)
+            .map(|index| repeated(OPERATORS[index], 1))
+            .collect()
+    };
+    write(&dir, "Whole.php", &function_file("Whole", &body(None)));
+    write(&dir, "Cut.php", &function_file("Cut", &body(Some(1))));
+    let report: Value =
+        serde_json::from_str(&text(&run_in(&["scan", "--json", "--all"], &dir))).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        groups_with(&report, "functions", &["Whole.php", "Cut.php"]).len(),
+        1,
+        "{report}"
+    );
+}
+
+#[test]
 fn near_copy_of_very_common_code_is_matched_as_a_function() {
     let dir = temp_dir("common");
     let body: String = (0..30)
@@ -1976,7 +1997,7 @@ fn slots_are_not_offered_as_components_but_their_contents_are() {
 #[test]
 fn using_a_component_again_is_not_a_copy_but_repeating_a_plain_element_is() {
     let found = |tag: &str| {
-        let attributes: String = (0..9).map(|n| format!("  data-{n}=\"{n}\"\n")).collect();
+        let attributes: String = (0..7).map(|n| format!("  data-{n}=\"{n}\"\n")).collect();
         let used = format!("<{tag}\n{attributes}/>\n");
         let dir = pages(
             "single-use",
@@ -6020,7 +6041,8 @@ fn identical_short_functions_are_found_in_a_large_project() {
     let rules = "            'title' => ['required', 'string', 'min:3', 'max:80', 'unique:posts,title', 'regex:/^[A-Za-z][A-Za-z0-9 ]*$/'],\n            'status' => ['required', new Enum(PostStatus::class)],\n";
     write(&dir, "StorePost.php", &rules_file("StorePost", rules));
     write(&dir, "CreatePost.php", &rules_file("CreatePost", rules));
-    let strict = rules.replace("'required'", "true");
+    let strict = "            'status' => ['required', new Enum(PostStatus::class)],\n"
+        .replace("'required'", "true");
     write(&dir, "StrictPost.php", &rules_file("StrictPost", &strict));
     write(
         &dir,

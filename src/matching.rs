@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 const RUN_LENGTHS: [usize; 2] = [8, 5];
-const MIN_EVIDENCE_RUNS: f64 = 20.0;
+const MIN_EVIDENCE_RUNS: f64 = 15.0;
 const SIMILAR: f64 = 0.5;
 const CONTAINED: f64 = 0.7;
 const RELATED: f64 = 0.3;
