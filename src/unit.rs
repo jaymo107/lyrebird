@@ -156,6 +156,7 @@ pub fn declarations_and_blank(
     language: &Language,
     path: &str,
     source: &mut [u8],
+    with_calls: bool,
 ) -> Option<Declarations> {
     let find = language.declarations?;
     let mut parser = Parser::new();
@@ -164,7 +165,9 @@ pub fn declarations_and_blank(
         .expect("grammar matches the tree-sitter version");
     let tree = parser.parse((language.prepare)(source), None)?;
     let mut found = find(path, tree.root_node(), source);
-    found.seen = parameters::read(language, tree.root_node(), source);
+    if with_calls {
+        found.seen = parameters::read(language, tree.root_node(), source);
+    }
     blank(language, tree.root_node(), source);
     Some(found)
 }

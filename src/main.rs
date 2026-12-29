@@ -422,7 +422,7 @@ fn scan(
 
 fn unused_command(path: &Path, budget: Option<usize>, json: bool) -> Result<(), String> {
     let root = canonical(path)?;
-    let found = unused::find(&language::all(), &root)?;
+    let found = unused::find(&language::all(), &root, true)?;
     let root = root.to_string_lossy();
     match json {
         true => output!("{}\n", report::unused_json(&root, &found)),

@@ -98,15 +98,16 @@ fn repository(root: &Path) -> Result<PathBuf, String> {
 pub fn to_mark(languages: &[Language], root: &Path) -> Vec<Unused> {
     match repository(root) {
         Ok(top) if !language::is_library(&top) => {
-            find(languages, root).map_or_else(|_| Vec::new(), |found| found.items)
+            find(languages, root, false).map_or_else(|_| Vec::new(), |found| found.items)
         }
         _ => Vec::new(),
     }
 }
 
-pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
+/// `parameters` also reads every function and call, for the list of parameters.
+pub fn find(languages: &[Language], root: &Path, parameters: bool) -> Result<Found, String> {
     let top = repository(root)?;
-    let declaring = declarations(languages, root, &top);
+    let declaring = declarations(languages, root, &top, parameters);
     let built_on = declaring
         .classes
         .iter()
@@ -485,7 +486,7 @@ impl<'a> Packages<'a> {
     }
 }
 
-fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
+fn declarations(languages: &[Language], root: &Path, top: &Path, with_calls: bool) -> Declaring {
     let generated = language::apart::generator_folder(top);
     let paths = discover(root, languages);
     let relative = |path: &Path, base: &Path| {
@@ -510,8 +511,8 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
             && !binary(&source)
             && parsed_for_comments(language, &source);
         let mut declared = match countable {
-            true => unit::declarations_and_blank(language, &repo_path, &mut source)?,
-            false => unit::declarations(language, &repo_path, &source, true)?,
+            true => unit::declarations_and_blank(language, &repo_path, &mut source, with_calls)?,
+            false => unit::declarations(language, &repo_path, &source, with_calls)?,
         };
         if apart {
             declared.functions.retain(|function| !function.exported);
