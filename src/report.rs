@@ -1,7 +1,7 @@
 use crate::component::Files;
 use crate::matching::{Group, Kind, Member, Tier, saved_lines, saved_with_deletions};
 use crate::unit;
-use crate::unused::{Found, Unused};
+use crate::unused::{Found, SameValue, Unused};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -587,6 +587,7 @@ pub fn unused_text(root: &str, found: &Found, budget: Option<usize>) -> String {
     if found.library {
         out.push_str("# This is a library, so outside code may call any of these.\n");
     }
+    let mut cut: Option<(usize, usize)> = None;
     for (shown, item) in found.items.iter().enumerate() {
         let outside = match item.outside {
             true => " (may be called from outside)",
@@ -596,20 +597,81 @@ pub fn unused_text(root: &str, found: &Found, budget: Option<usize>) -> String {
             "{}:{}-{} {}{outside}\n",
             item.path, item.start, item.end, item.name
         );
-        if budget.is_some_and(|limit| out.len() + entry.len() + NOTE_RESERVE > limit) {
+        if over_budget(&out, &entry, budget) {
             let left = &found.items[shown..];
-            let lines: usize = left.iter().map(|i| size(i.start, i.end)).sum();
-            writeln!(
-                out,
-                "# omitted {} (~{lines} lines); use --all or a larger --budget",
-                left.len()
-            )
-            .expect("writing to a String");
+            cut = Some((left.len(), left.iter().map(|i| size(i.start, i.end)).sum()));
             break;
         }
         out.push_str(&entry);
     }
+    let hidden = match cut {
+        Some(_) => found.parameters.len(),
+        None => push_parameters(&mut out, &found.parameters, budget),
+    };
+    let parameters = match hidden {
+        0 => String::new(),
+        1 => "1 parameter".to_string(),
+        _ => format!("{hidden} parameters"),
+    };
+    match (cut, hidden) {
+        (Some((count, lines)), 0) => writeln!(
+            out,
+            "# omitted {count} (~{lines} lines); use --all or a larger --budget"
+        ),
+        (Some((count, lines)), _) => writeln!(
+            out,
+            "# omitted {count} (~{lines} lines) and {parameters}; use --all or a larger --budget"
+        ),
+        (None, 0) => Ok(()),
+        (None, _) => writeln!(
+            out,
+            "# omitted {parameters}; use --all or a larger --budget"
+        ),
+    }
+    .expect("writing to a String");
     out
+}
+
+fn over_budget(out: &str, entry: &str, budget: Option<usize>) -> bool {
+    budget.is_some_and(|limit| out.len() + entry.len() + NOTE_RESERVE > limit)
+}
+
+/// The parameters that fit, after a line saying what they are. How many were left out.
+fn push_parameters(out: &mut String, parameters: &[SameValue], budget: Option<usize>) -> usize {
+    if parameters.is_empty() {
+        return 0;
+    }
+    let (count, verb) = match parameters.len() {
+        1 => ("1 parameter".to_string(), "gets"),
+        many => (format!("{many} parameters"), "get"),
+    };
+    let header = format!(
+        "# {count} {verb} the same value from every call in this repo: use it inside and drop the parameter.\n"
+    );
+    if over_budget(out, &header, budget) {
+        return parameters.len();
+    }
+    out.push_str(&header);
+    for (shown, parameter) in parameters.iter().enumerate() {
+        let filled = match &parameter.value {
+            Some(value) => format!("always {value}"),
+            None => "never passed".to_string(),
+        };
+        let entry = format!(
+            "{}:{}-{} {} {} {filled} ({} calls)\n",
+            parameter.path,
+            parameter.start,
+            parameter.end,
+            parameter.name,
+            parameter.parameter,
+            parameter.calls
+        );
+        if over_budget(out, &entry, budget) {
+            return parameters.len() - shown;
+        }
+        out.push_str(&entry);
+    }
+    0
 }
 
 pub fn unused_json(root: &str, found: &Found) -> String {
@@ -618,6 +680,7 @@ pub fn unused_json(root: &str, found: &Found) -> String {
         "root": root,
         "library": found.library,
         "items": found.items,
+        "parameters": found.parameters,
     })
     .to_string()
 }

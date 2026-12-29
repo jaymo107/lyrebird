@@ -1,10 +1,15 @@
 //! `unused`: classes, functions and methods whose name is written nowhere else in the repository.
 
-use crate::language::{self, Declarations, Declared, DeclaredClass, Language, Vendor};
+mod parameters;
+
+use crate::language::{
+    self, Calls, Declarations, Declared, DeclaredClass, Language, Signature, Vendor,
+};
 use crate::{changed::git, discover, in_parallel, on_threads, read, report, unit};
 use ignore::WalkBuilder;
 use serde::Serialize;
 use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -29,13 +34,27 @@ pub struct Unused {
 pub struct Found {
     pub library: bool,
     pub items: Vec<Unused>,
+    pub parameters: Vec<SameValue>,
 }
+
+pub use parameters::SameValue;
 
 struct Candidate {
     path: String,
     repo_path: String,
     function: Declared,
     class: Option<usize>,
+}
+
+/// A function whose parameters are checked, and where it is.
+struct Located {
+    path: String,
+    repo_path: String,
+    signature: Signature,
+    /// Its file calls something by a name it builds.
+    dynamic: bool,
+    /// Without a matching candidate, something excused it.
+    every_function: bool,
 }
 
 #[derive(Default)]
@@ -59,6 +78,13 @@ struct Declaring {
     blanked: HashMap<String, Vec<u8>>,
     /// Each module a script imports, with the file that does.
     sources: Vec<(String, String)>,
+    signatures: Vec<Located>,
+    /// How many functions without a body, or that could not be read, are declared by each name's key.
+    bodiless: HashMap<String, usize>,
+    /// Every call, by the key of what it calls.
+    calls: HashMap<String, Calls>,
+    /// How often each name's key is written in an import or an export list.
+    specified: HashMap<String, usize>,
 }
 
 fn repository(root: &Path) -> Result<PathBuf, String> {
@@ -87,7 +113,7 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
         .flat_map(|class| class.qualified.iter().cloned());
     let mut vendor = dependencies(languages, &top, built_on.collect());
     vendor.register(declaring.registered.iter().cloned());
-    let mentions = mentions(languages, &top, &declaring, &vendor)?;
+    let (mentions, signature_mentions) = mentions(languages, &top, &declaring, &vendor)?;
     let mut by_name: HashMap<&str, Vec<&DeclaredClass>> = HashMap::new();
     for class in &declaring.classes {
         by_name.entry(&class.name).or_default().push(class);
@@ -189,9 +215,30 @@ pub fn find(languages: &[Language], root: &Path) -> Result<Found, String> {
             .cmp(&size(a))
             .then_with(|| (&a.path, a.start, &a.name).cmp(&(&b.path, b.start, &b.name)))
     });
+    let library = language::is_library(&top);
+    let parameters = match library {
+        true => Vec::new(),
+        false => parameters::same_values(&declaring, &signature_mentions, written, |candidate| {
+            let exported = candidate.function.exported
+                && (whole.has(&candidate.repo_path)
+                    || packages.published(&candidate.repo_path).is_some());
+            exported
+                || candidate.class.is_some_and(|class| {
+                    may_be_called(
+                        &candidate.function,
+                        &declaring.classes[class],
+                        &by_name,
+                        &strings,
+                        &below,
+                        (&vendor, &mentions),
+                    )
+                })
+        }),
+    };
     Ok(Found {
-        library: language::is_library(&top),
+        library,
         items,
+        parameters,
     })
 }
 
@@ -464,10 +511,11 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
             && parsed_for_comments(language, &source);
         let mut declared = match countable {
             true => unit::declarations_and_blank(language, &repo_path, &mut source)?,
-            false => unit::declarations(language, &repo_path, &source)?,
+            false => unit::declarations(language, &repo_path, &source, true)?,
         };
         if apart {
             declared.functions.retain(|function| !function.exported);
+            declared.seen = Default::default();
         }
         let blanked = countable.then_some(source);
         Some((relative(path, root), repo_path, declared, blanked))
@@ -496,6 +544,29 @@ fn declarations(languages: &[Language], root: &Path, top: &Path) -> Declaring {
             .extend(declared.imported.iter().map(|name| key(name)));
         all.built
             .extend(declared.built.iter().map(|word| key(word)));
+        let seen = declared.seen;
+        for name in seen.bodiless {
+            *all.bodiless.entry(key(&name)).or_default() += 1;
+        }
+        for name in seen.specified {
+            *all.specified.entry(key(&name)).or_default() += 1;
+        }
+        for (name, calls) in seen.calls {
+            match all.calls.entry(key(&name)) {
+                Entry::Occupied(known) => known.into_mut().merge(calls),
+                Entry::Vacant(empty) => {
+                    empty.insert(calls);
+                }
+            }
+        }
+        all.signatures
+            .extend(seen.signatures.into_iter().map(|signature| Located {
+                path: path.clone(),
+                repo_path: repo_path.clone(),
+                signature,
+                dynamic: declared.dynamic,
+                every_function: seen.every_function,
+            }));
         all.strings.extend(declared.strings);
         all.prefixes.extend(declared.prefixes);
         all.registered.extend(declared.registered);
@@ -642,7 +713,7 @@ fn dependencies(languages: &[Language], top: &Path, mut wanted: Vec<String>) -> 
         }
         let read_now = in_parallel(&queue, |_, &at| {
             let (path, language, _) = &files[at];
-            unit::declarations(language, &path.to_string_lossy(), &read(path))
+            unit::declarations(language, &path.to_string_lossy(), &read(path), false)
         });
         for (at, found) in queue.drain(..).zip(read_now) {
             for class in found.iter().flat_map(|declared| &declared.classes) {
@@ -683,13 +754,16 @@ fn dependencies(languages: &[Language], top: &Path, mut wanted: Vec<String>) -> 
     vendor
 }
 
-/// How often each candidate's and class's name is written in any text file, comments aside.
+type Counts = HashMap<String, usize>;
+
+/// How often each candidate's and class's name is written in any text file, comments aside, and the
+/// same for the names of the functions whose parameters are checked.
 fn mentions(
     languages: &[Language],
     top: &Path,
     declaring: &Declaring,
     vendor: &Vendor,
-) -> Result<HashMap<String, usize>, String> {
+) -> Result<(Counts, Counts), String> {
     let files = text_files(languages, top)?;
     let classes = declaring.classes.iter().map(|class| &class.name);
     let methods = declaring
@@ -704,12 +778,24 @@ fn mentions(
             .filter_map(|ending| without_ending(name, ending));
         vendor.stems(name, class).chain(built)
     });
-    let wanted: HashSet<String> = names
+    let mut wanted: HashSet<String> = names
         .iter()
         .map(|(name, _)| key(name))
         .chain(stems.map(key))
         .chain(conventional(&names))
         .collect();
+    // Counted for the parameter check only: the names already wanted must not change.
+    let signature_keys: HashSet<String> = declaring
+        .signatures
+        .iter()
+        .map(|located| key(&located.signature.name))
+        .collect();
+    let added: Vec<String> = signature_keys
+        .iter()
+        .filter(|name| !wanted.contains(*name))
+        .cloned()
+        .collect();
+    wanted.extend(added.iter().cloned());
     let mut accessors: HashMap<String, Vec<String>> = HashMap::new();
     for (name, class) in &names {
         if let Some(property) = property_of(name).filter(|_| !class) {
@@ -728,7 +814,14 @@ fn mentions(
     for (name, count) in counted.into_iter().flatten().flatten() {
         *total.entry(name.to_string()).or_default() += count;
     }
-    Ok(total)
+    let of_signatures = signature_keys
+        .iter()
+        .filter_map(|name| Some((name.clone(), *total.get(name)?)))
+        .collect();
+    for name in &added {
+        total.remove(name);
+    }
+    Ok((total, of_signatures))
 }
 
 fn binary(source: &[u8]) -> bool {

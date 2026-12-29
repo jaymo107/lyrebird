@@ -1,5 +1,6 @@
 pub mod apart;
 mod exports;
+pub mod parameters;
 mod php;
 mod vue;
 
@@ -76,6 +77,8 @@ pub struct Declarations {
     pub built: Vec<String>,
     /// Every module a script imports, re-exports, requires or `import()`s, as written.
     pub sources: Vec<String>,
+    /// The functions, calls and imports that tell whether a parameter is always given the same value.
+    pub seen: Seen,
 }
 
 pub fn is_library(repository: &Path) -> bool {
@@ -85,6 +88,7 @@ pub fn is_library(repository: &Path) -> bool {
 
 /// Whether a `package.json` is for a package others install, so they may import what it exports.
 pub use exports::{FORWARD, WHOLE, is_published};
+pub use parameters::{Calls, Seen, Signature};
 pub use php::unused::{may_be_called_from_outside, named_in_config};
 pub use php::vendor::{Vendor, folder as composer_folder, is_vendor_dir, outline, stem};
 
@@ -115,6 +119,22 @@ pub struct Language {
     pub reexports: &'static [&'static str],
     pub closures: &'static [&'static str],
     pub called: &'static [ChildOf],
+    /// Call kinds, and the field naming what they call: its last word is the name.
+    pub callees: &'static [ChildOf],
+    /// Parameter kinds, with the fields that name the parameter and give its default.
+    pub parameters: &'static [(&'static str, &'static str, &'static str)],
+    /// A parameter or an argument that does not stand for exactly one position.
+    pub unaligned: &'static [&'static str],
+    /// An argument that wraps its value, and the field that names the parameter it fills.
+    pub named_arguments: &'static [ChildOf],
+    /// Fixed values besides `literals`, and the parts a literal is made of.
+    pub constants: &'static [&'static str],
+    /// Declarations without a body, which still claim the name.
+    pub bodiless: &'static [&'static str],
+    /// Names an import or an export list writes: each is a mention that is not a call.
+    pub specifiers: &'static [ChildOf],
+    /// Every function it declares is in `Declarations::functions`, unless something excuses it.
+    pub lists_every_function: bool,
     pub named_by: &'static [ChildOf],
     /// What gives variables a value, with the field that names them.
     pub assigns: &'static [ChildOf],
@@ -260,6 +280,30 @@ fn php() -> Language {
         reexports: &[],
         closures: &["anonymous_function"],
         called: &[],
+        callees: &[
+            ("function_call_expression", "function"),
+            ("member_call_expression", "name"),
+            ("nullsafe_member_call_expression", "name"),
+            ("scoped_call_expression", "name"),
+        ],
+        parameters: &[("simple_parameter", "name", "default_value")],
+        unaligned: &[
+            "variadic_parameter",
+            "variadic_unpacking",
+            "variadic_placeholder",
+        ],
+        named_arguments: &[("argument", "name")],
+        constants: &[
+            "boolean",
+            "null",
+            "class_constant_access_expression",
+            "unary_op_expression",
+            "string_content",
+            "escape_sequence",
+        ],
+        bodiless: &[],
+        specifiers: &[],
+        lists_every_function: true,
         named_by: &[],
         assigns: &[
             ("assignment_expression", "left"),
@@ -339,6 +383,29 @@ fn typescript(grammar: tree_sitter::Language, extensions: &'static [&'static str
             ("jsx_opening_element", "name"),
             ("jsx_self_closing_element", "name"),
         ],
+        callees: &[("call_expression", "function")],
+        parameters: &[
+            ("required_parameter", "pattern", "value"),
+            ("optional_parameter", "pattern", "value"),
+        ],
+        unaligned: &["rest_pattern", "spread_element", "this"],
+        named_arguments: &[],
+        constants: &[
+            "true",
+            "false",
+            "null",
+            "undefined",
+            "unary_expression",
+            "string_fragment",
+            "escape_sequence",
+        ],
+        bodiless: &[
+            "function_signature",
+            "method_signature",
+            "abstract_method_signature",
+        ],
+        specifiers: &[("import_specifier", "name"), ("export_specifier", "name")],
+        lists_every_function: false,
         named_by: &[
             ("variable_declarator", "name"),
             ("pair", "key"),
