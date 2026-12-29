@@ -41,6 +41,18 @@ pub fn rank(groups: &mut [Group]) {
     });
 }
 
+/// The order of the report. Identical small repeats go after the other exact groups, but only once
+/// repeats are dropped: ranked last earlier, they would lose their lines to groups saving less.
+pub fn rank_listed(groups: &mut [Group]) {
+    rank(groups);
+    groups.sort_by_key(|g| {
+        (
+            g.tier == Tier::Related,
+            g.apart.is_none() && g.small_repeat(),
+        )
+    });
+}
+
 /// What each group is worth when a line already counted for an earlier group counts again for nobody.
 pub fn credited(groups: &[Group]) -> Vec<f64> {
     let mut claimed: HashSet<(&str, usize)> = HashSet::new();
