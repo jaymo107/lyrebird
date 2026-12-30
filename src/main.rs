@@ -283,6 +283,13 @@ fn ranked_groups(mut groups: Vec<Group>, sources: &mut Files) -> Vec<Group> {
     groups
 }
 
+fn lookups(corpus: &Corpus) -> Vec<Group> {
+    let mut groups = matching::branch_groups(&corpus.code.branches, &corpus.files);
+    set_apart(&mut groups, &corpus.apart);
+    report::rank(&mut groups);
+    groups
+}
+
 fn all_groups(corpus: &Corpus, matchers: &[Matcher], level: Tier) -> Vec<Group> {
     let found: Vec<Vec<Group>> = std::thread::scope(|scope| {
         let halves: Vec<_> = matchers
@@ -351,8 +358,11 @@ fn scan(
             .then(|| scope.spawn(|| unused::to_mark(&languages, &root)));
         let matchers = matchers(&corpus);
         let bodies = shared::bodies(&corpus.code, &corpus.files);
+        let lookups = lookups(&corpus);
         let mut build = |level| {
             let mut groups = ranked_groups(all_groups(&corpus, &matchers, level), &mut sources);
+            // Last, so a lookup never hides a group and one already listed is dropped.
+            groups.extend(lookups.clone());
             report::drop_repeated(&mut groups, |group| {
                 shared::price(group, &bodies, &mut sources)
             });

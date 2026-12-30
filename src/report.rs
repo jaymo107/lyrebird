@@ -358,9 +358,12 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
     } else {
         ""
     };
-    let advice = group.trait_classes.map_or_else(String::new, |classes| {
-        format!(", move into a trait used by {classes} classes")
-    });
+    let advice = match group.kind {
+        Kind::Branches => ", make it a lookup".to_string(),
+        _ => group.trait_classes.map_or_else(String::new, |classes| {
+            format!(", move into a trait used by {classes} classes")
+        }),
+    };
     let apart = group
         .apart
         .map_or_else(String::new, |reason| format!(" ({})", reason.name()));
@@ -391,6 +394,15 @@ fn block(number: usize, group: &Group, cap: usize) -> String {
     // A trait can hold several methods of one class, which share a line.
     match group.kind {
         Kind::Components => component_lines(&mut out, &group.members, cap),
+        Kind::Branches => {
+            let (first, last) = (&group.members[0], &group.members[group.members.len() - 1]);
+            let span = Member {
+                end: last.end,
+                unused: first.unused && last.unused,
+                ..first.clone()
+            };
+            member_lines(&mut out, &[&span], cap);
+        }
         _ if group.trait_classes.is_some() => component_lines(&mut out, &group.members, cap),
         _ => member_lines(&mut out, &group.members.iter().collect::<Vec<_>>(), cap),
     }

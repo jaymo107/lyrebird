@@ -1,7 +1,11 @@
+mod branches;
+
 use crate::language::{ChildOf, Declarations, Language};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use tree_sitter::{Node, Parser};
+
+pub use branches::Branches;
 
 pub struct Function {
     pub file: usize,
@@ -72,6 +76,7 @@ pub struct Parsed {
     pub functions: Vec<Function>,
     pub blocks: Vec<Block>,
     pub classes: Vec<Class>,
+    pub branches: Vec<Branches>,
 }
 
 impl Parsed {
@@ -79,6 +84,7 @@ impl Parsed {
         self.functions.extend(other.functions);
         self.blocks.extend(other.blocks);
         self.classes.extend(other.classes);
+        self.branches.extend(other.branches);
     }
 }
 
@@ -224,6 +230,9 @@ fn collect(
                 .map(|run| block(language, node, run, source, file, enclosing)),
         );
     }
+    parsed.branches.extend(branches::find(
+        language, node, parent, source, file, enclosing,
+    ));
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         collect(language, child, Some(node), source, file, enclosing, parsed);

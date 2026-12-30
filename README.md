@@ -47,6 +47,15 @@ lyrebird scan app
 
 Groups are ranked by roughly how many lines a merge would save, after the new function and its calls are added back. Groups that would save nothing are only counted; `--all` lists them. `functions` are whole functions that match; `statements` are matching passages inside functions.
 
+`branches` is a `switch` or an if/elseif chain whose arms are the same code apart from one value tested and one or two values given back. A map and one lookup replace them. The price counts a line per entry and three for the map and the lookup, and keeps any default arm; one that saves fewer than three lines is not reported. A lookup is listed after the other groups and only where its lines are not already in a listed group. Ordered tests (`<`, `>`), conditions on two values, fall-through cases and PHP `match` are not reported. Templates are not read for this. The text gives the arms as one span:
+
+```
+[7 3f9a01c2] branches x4, 2 lines each, ~3 removable, sim 1.00, differs: 'closed'|'open'|'pending'|'snoozed'; 'Closed'|'Open'|'Pending'|'Snoozed', make it a lookup
+  app/Status.php:12-23 label
+```
+
+`--json` has one member per arm. A report with `branches` groups cannot be read by an older `compare`.
+
 Some code is alike and should still stay apart. Such a group is only counted too; `--all` lists it, with the reason at the end of its line, and `--json` gives it as `apart`. It adds nothing to the removable lines. It takes every copy to qualify: one hand-written copy keeps the group listed.
 
 | `apart` | What it takes |
@@ -334,6 +343,7 @@ The same for blocks of Vue template with at least 12 tags and attributes, up to 
 - Copies of very short functions that have also been heavily edited.
 - It also can't tell you whether merging is a good idea. Two functions can look alike and have good reasons to stay apart.
 
+- Branches in a Vue template (`v-if` and `v-else-if`), a run of separate ifs, and TypeScript lookups that switch on enum members (`case Status.Open:`).
 - Small pieces of Vue template that have been edited. A few tags carry too little evidence.
 - Vue styles, and templates written in Pug.
 - A copy that is missing something the others have, such as a `:disabled`. It shows that copies differ, not which one is wrong.
@@ -365,7 +375,9 @@ flowchart TD
     F --> P["Group them: exact, similar or related<br/>and estimate the lines a merge would save"]
     S --> P
     P --> A["Mark groups to keep apart:<br/>migrations, generated files,<br/>runs of declarations<br/>and statement runs saving under 3 lines a copy"]
-    A --> D["Rank and drop repeats. Where functions differ in structure,<br/>count only the statements every copy shares"]
+    R --> L["Find branches whose arms differ only by values:<br/>switch or if/elseif chain<br/>(price: the arms as one lookup)"]
+    L --> A
+    A --> D["Rank and drop repeats (lookups last, so they never hide a group).<br/>Where functions differ in structure,<br/>count only the statements every copy shares"]
     D --> J["Join template and script groups<br/>from the same files, and rank again"]
     J --> U["Mark copies and components nothing refers to<br/>(the unused pass, run alongside),<br/>price them as deleted and rank again"]
     U --> I["Give each group an id from its code;<br/>hide the ids in .lyrebird-dismissed"]

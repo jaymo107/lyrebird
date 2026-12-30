@@ -6726,3 +6726,355 @@ fn scan_marks_an_unused_typescript_export() {
     assert!(line("src/dead.ts").ends_with("(unused)"), "{plain}");
     assert!(!line("src/live.ts").contains("(unused)"), "{plain}");
 }
+
+const LABELS: [(&str, &str); 4] = [
+    ("open", "Open"),
+    ("closed", "Closed"),
+    ("pending", "Pending"),
+    ("snoozed", "Snoozed"),
+];
+
+fn each(arm: impl Fn(usize, &str, &str) -> String) -> String {
+    LABELS
+        .iter()
+        .enumerate()
+        .map(|(at, (key, value))| arm(at, key, value))
+        .collect()
+}
+
+fn php_method(body: &str) -> String {
+    format!("<?php\n\nclass Status\n{{\n    public function label($s)\n    {{\n{body}    }}\n}}\n")
+}
+
+fn ts_function(body: &str) -> String {
+    format!("export function label(s: string) {{\n{body}}}\n")
+}
+
+fn php_switch(arm: impl Fn(usize, &str, &str) -> String, rest: &str) -> String {
+    php_method(&format!(
+        "        switch ($s) {{\n{}{rest}        }}\n",
+        each(arm)
+    ))
+}
+
+fn php_returns(_: usize, key: &str, value: &str) -> String {
+    format!("            case '{key}':\n                return '{value}';\n")
+}
+
+fn php_chain(test: &str, body: impl Fn(&str) -> String) -> String {
+    let arms = each(|at, key, value| {
+        let opening = if at == 0 { "if" } else { "} elseif" };
+        let test = test.replace("KEY", key);
+        format!("        {opening} ({test}) {{\n{}", body(value))
+    });
+    php_method(&format!("{arms}        }}\n"))
+}
+
+fn ts_switch(arm: impl Fn(usize, &str, &str) -> String) -> String {
+    ts_function(&format!("  switch (s) {{\n{}  }}\n", each(arm)))
+}
+
+fn ts_returns(_: usize, key: &str, value: &str) -> String {
+    format!("    case '{key}':\n      return '{value}';\n")
+}
+
+fn ts_chain(test: &str, body: impl Fn(&str, &str) -> String) -> String {
+    let arms = each(|at, key, value| {
+        let opening = if at == 0 { "if" } else { "} else if" };
+        let test = test.replace("KEY", key);
+        format!("  {opening} ({test}) {{\n{}", body(key, value))
+    });
+    ts_function(&format!("{arms}  }}\n"))
+}
+
+fn ladder(php: bool) -> String {
+    let tests = ["$x > 90", "$x > 70", "$x > 50", "$x > 30"];
+    let arms: String = tests
+        .iter()
+        .zip(["A", "B", "C", "D"])
+        .enumerate()
+        .map(|(at, (test, grade))| {
+            let opening = if at == 0 { "if" } else { "} elseif" };
+            format!("        {opening} ({test}) {{\n            return '{grade}';\n")
+        })
+        .collect();
+    let method = php_method(&format!("{arms}        }}\n"));
+    if php {
+        return method;
+    }
+    method.replace("$x", "x").replace("elseif", "else if")
+}
+
+fn lookup_report(files: &[(&str, String)], extra: &[&str]) -> Value {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = temp_dir(&format!("lookups-{number}"));
+    write_files(&dir, files);
+    let mut args = vec!["scan", "--json", "--no-unused"];
+    args.extend_from_slice(extra);
+    let report = serde_json::from_str(&text(&run_in(&args, &dir))).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    report
+}
+
+fn branch_groups(report: &Value) -> Vec<&Value> {
+    report["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|group| group["kind"] == "branches")
+        .collect()
+}
+
+#[test]
+fn value_only_branches_become_one_lookup_group() {
+    let vue_script = format!("<script lang=\"ts\">\n{}</script>\n", ts_switch(ts_returns));
+    let constants = php_switch(
+        |_, key, value| {
+            let (key, value) = (key.to_uppercase(), value.to_uppercase());
+            format!("            case Status::{key}:\n                return {value}::class;\n")
+        },
+        "",
+    );
+    let cases: Vec<(&str, &str, String, usize, usize)> = vec![
+        (
+            "php-switch",
+            "Status.php",
+            php_switch(php_returns, ""),
+            4,
+            3,
+        ),
+        (
+            "php-chain",
+            "Status.php",
+            php_chain("$s === 'KEY'", |value| {
+                format!("            $this->track();\n            return '{value}';\n")
+            }),
+            4,
+            6,
+        ),
+        ("php-constants", "Status.php", constants, 4, 3),
+        ("ts-switch", "status.ts", ts_switch(ts_returns), 4, 3),
+        (
+            "ts-chain",
+            "status.ts",
+            ts_chain("s === 'KEY'", |_, value| {
+                format!("    track();\n    return '{value}';\n")
+            }),
+            4,
+            6,
+        ),
+        ("vue-script", "Status.vue", vue_script, 4, 3),
+        (
+            "side-effect-with-two-values",
+            "Status.php",
+            php_switch(
+                |_, key, value| {
+                    format!(
+                        "            case '{key}':\n                $this->log('{key}');\n                return '{value}';\n"
+                    )
+                },
+                "",
+            ),
+            4,
+            // three lines an arm give 14 lines; four entries and the lookup are 7
+            7,
+        ),
+    ];
+    for (name, file, contents, arms, removable) in cases {
+        let report = lookup_report(&[(file, contents)], &["--all"]);
+        let found = branch_groups(&report);
+        assert_eq!(found.len(), 1, "{name}: {report}");
+        assert_eq!(
+            found[0]["members"].as_array().unwrap().len(),
+            arms,
+            "{name}"
+        );
+        assert_eq!(found[0]["removable"], removable, "{name}");
+        assert_eq!(found[0]["tier"], "exact", "{name}");
+    }
+}
+
+#[test]
+fn a_lookup_is_one_header_and_one_location_line() {
+    let dir = temp_dir("lookup-text");
+    write(&dir, "Status.php", &php_switch(php_returns, ""));
+    let output = text(&run_in(&["scan", "--no-unused"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    let lines: Vec<&str> = output.lines().collect();
+    assert!(lines[1].contains("] branches x4, 2 lines each, ~3 removable, sim 1.00, differs:"));
+    assert!(lines[1].ends_with(", make it a lookup"), "{output}");
+    assert_eq!(lines[2], "  Status.php:8-15 label", "{output}");
+    assert!(!lines[3..].iter().any(|line| line.starts_with("  ")));
+}
+
+#[test]
+fn branches_that_are_not_lookups_are_not_reported() {
+    let different_calls = php_switch(
+        |_, key, _| format!("            case '{key}':\n                return $this->{key}();\n"),
+        "",
+    );
+    let mixed = php_switch(
+        |at, key, value| match at % 2 {
+            0 => format!("            case '{key}':\n                return '{value}';\n"),
+            _ => format!(
+                "            case '{key}':\n                $label = '{value}';\n                break;\n"
+            ),
+        },
+        "",
+    );
+    let three_values = php_switch(
+        |at, key, value| {
+            format!(
+                "            case '{key}':\n                $this->a = '{value}1';\n                $this->b = '{value}2';\n                $this->c = {at}{at};\n                break;\n"
+            )
+        },
+        "",
+    );
+    let same_result = php_switch(
+        |_, key, _| format!("            case '{key}':\n                return true;\n"),
+        "",
+    );
+    let fall_through = php_method(
+        "        switch ($s) {\n            case 'a':\n            case 'b':\n                return 1;\n            case 'c':\n            case 'd':\n                return 2;\n        }\n",
+    );
+    let no_break = php_switch(
+        |_, key, value| format!("            case '{key}':\n                $out .= '{value}';\n"),
+        "",
+    );
+    let booleans = php_switch(
+        |at, key, _| {
+            let answer = if at % 2 == 0 { "true" } else { "false" };
+            format!("            case '{key}':\n                return {answer};\n")
+        },
+        "",
+    );
+    let saves_two_lines = php_chain("$s === 'KEY'", |value| {
+        format!("            return '{value}';\n")
+    });
+    let two_values = php_chain("$s === 'KEY' && $t === 'KEY'", |value| {
+        format!("            return '{value}';\n")
+    });
+    let nested_outer = php_method(
+        "        switch ($kind) {\n            case 'a':\n                switch ($s) {\n            case 'open':\n                return 'Open';\n            case 'closed':\n                return 'Closed';\n            case 'pending':\n                return 'Pending';\n            case 'snoozed':\n                return 'Snoozed';\n        }\n                return 'A';\n            case 'b':\n                return 'B';\n            case 'c':\n                return 'C';\n        }\n",
+    );
+    let match_expression = php_method(
+        "        return match ($s) {\n            'open' => 'Open',\n            'closed' => 'Closed',\n            'pending' => 'Pending',\n            'snoozed' => 'Snoozed',\n        };\n",
+    );
+    let template_arms = ts_function(&format!(
+        "  switch (s) {{\n{}  }}\n",
+        each(|_, key, _| format!("    case '{key}':\n      return `${{prefix}}-{key}`;\n"))
+    ));
+    let nested_if = ts_switch(|at, key, value| match at {
+        1 => format!(
+            "    case '{key}':\n      if (s.length) {{\n        return 'x';\n      }}\n      return '{value}';\n"
+        ),
+        _ => ts_returns(at, key, value),
+    });
+    let template = "<template>\n  <div>\n    <p v-if=\"s === 'open'\">Open</p>\n    <p v-else-if=\"s === 'closed'\">Closed</p>\n    <p v-else-if=\"s === 'pending'\">Pending</p>\n    <p v-else-if=\"s === 'snoozed'\">Snoozed</p>\n  </div>\n</template>\n".to_string();
+    let two_and_default = php_method(
+        "        switch ($s) {\n            case 'open':\n                return 'Open';\n            case 'closed':\n                return 'Closed';\n            default:\n                return 'Other';\n        }\n",
+    );
+    let switch_on_true = php_method(
+        "        switch (true) {\n            case $x > 90:\n                return 'A';\n            case $x > 70:\n                return 'B';\n            case $x > 50:\n                return 'C';\n            case $x > 30:\n                return 'D';\n        }\n",
+    );
+    let cases: Vec<(&str, &str, String)> = vec![
+        ("saves-under-three-lines", "Status.php", saves_two_lines),
+        ("php-ladder", "Status.php", ladder(true)),
+        ("ts-ladder", "status.ts", ladder(false)),
+        ("switch-on-true", "Status.php", switch_on_true),
+        ("two-cases-and-a-default", "Status.php", two_and_default),
+        ("different-calls", "Status.php", different_calls),
+        ("return-and-assign", "Status.php", mixed),
+        ("three-differing-values", "Status.php", three_values),
+        ("same-result", "Status.php", same_result),
+        ("fall-through", "Status.php", fall_through),
+        ("no-break", "Status.php", no_break),
+        ("booleans-are-kept", "Status.php", booleans),
+        ("two-values-tested", "Status.php", two_values),
+        ("outer-switch-of-lookups", "Status.php", nested_outer),
+        ("php-match", "Status.php", match_expression),
+        ("variable-in-the-result", "status.ts", template_arms),
+        ("an-arm-with-an-if-inside", "status.ts", nested_if),
+        ("template-chain", "Status.vue", template),
+    ];
+    for (name, file, contents) in cases {
+        let report = lookup_report(&[(file, contents)], &["--all"]);
+        let found = branch_groups(&report);
+        let expected = usize::from(name == "outer-switch-of-lookups");
+        assert_eq!(found.len(), expected, "{name}: {report}");
+    }
+}
+
+#[test]
+fn default_arm_is_kept_in_the_price() {
+    let rest = "            default:\n                $this->log('unknown');\n                $this->log($s);\n                return 'Unknown';\n";
+    let plain = lookup_report(&[("Status.php", php_switch(php_returns, ""))], &["--all"]);
+    let with_default = lookup_report(&[("Status.php", php_switch(php_returns, rest))], &["--all"]);
+    assert_eq!(branch_groups(&plain)[0]["removable"], 3);
+    assert_eq!(branch_groups(&with_default)[0]["removable"], 3);
+    assert_eq!(
+        branch_groups(&with_default)[0]["members"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn lookup_groups_never_hide_other_groups() {
+    let copy = |label: &str| {
+        php_switch(
+            |_, key, value| {
+                format!(
+                    "            case '{key}':\n                $this->log('{label}{key}');\n                $this->audit($s, '{label}');\n                return '{value}{label}';\n"
+                )
+            },
+            "",
+        )
+    };
+    let report = lookup_report(&[("A.php", copy("a")), ("B.php", copy("b"))], &["--all"]);
+    assert!(branch_groups(&report).is_empty(), "{report}");
+    assert_eq!(
+        groups_with(&report, "functions", &["A.php", "B.php"]).len(),
+        1,
+        "{report}"
+    );
+}
+
+#[test]
+fn lookups_in_migrations_are_kept_apart() {
+    let files = [(
+        "database/migrations/2024_01_01_labels.php",
+        php_switch(php_returns, ""),
+    )];
+    let dir = temp_dir("lookup-migration");
+    write_files(&dir, &files);
+    let listed = text(&run_in(&["scan", "--no-unused"], &dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(!listed.contains("branches"), "{listed}");
+    let all = lookup_report(&files, &["--all"]);
+    let found = branch_groups(&all);
+    assert_eq!(found.len(), 1, "{all}");
+    assert_eq!(found[0]["apart"], "migration");
+}
+
+#[test]
+fn lookup_output_is_identical_between_runs() {
+    let dir = temp_dir("lookup-determinism");
+    write(&dir, "A.php", &php_switch(php_returns, ""));
+    write(
+        &dir,
+        "b.ts",
+        &ts_chain("s === 'KEY'", |_, value| {
+            format!("    track();\n    return '{value}';\n")
+        }),
+    );
+    write(&dir, "c.ts", &ts_switch(ts_returns));
+    let first = run_in(&["scan", "--json", "--all"], &dir).stdout;
+    for _ in 0..6 {
+        assert!(first == run_in(&["scan", "--json", "--all"], &dir).stdout);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
